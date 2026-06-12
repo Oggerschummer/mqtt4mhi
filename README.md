@@ -1,0 +1,427 @@
+# mqtt4mhi
+
+MQTT bridge for **Mitsubishi Heavy Industries WF-RAC** Wi-Fi adapters.
+
+`mqtt4mhi` discovers WF-RAC devices on the local network, enrolls them with a stable bridge operator ID, polls their current state, and exposes both **human-readable MQTT topics** and **Home Assistant MQTT Discovery** entities. It is designed for Docker-based operation, supports Raspberry Pi deployments, and uses a persistent YAML registry file to retain known devices across restarts.
+
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+
+---
+
+## Features
+
+- Automatic discovery of WF-RAC devices on configured subnets.
+- Persistent YAML registry of known devices.
+- Stable per-device MQTT topics using the device `airconId`.
+- Automatic enrollment with a persistent operator ID.
+- Periodic polling and full decoded state publishing.
+- Home Assistant MQTT Discovery for climate, sensors, switches, and selects.
+- MQTT command support for direct field updates and Home Assistant-style climate commands.
+- Docker-ready deployment with persistent data volume support.
+
+---
+
+## Architecture
+
+```text
+app.py
+  └── mqtt4mhi.bridge.MqttBridge
+      ├── mqtt4mhi.config        # env-first configuration loader
+      ├── mqtt4mhi.registry      # YAML-backed known-device registry
+      ├── mqtt4mhi.discovery     # subnet scan and WF-RAC detection
+      └── mqtt4mhi.wfrac         # HTTPS client and WF-RAC protocol codec
+```
+
+At startup, the bridge restores known adopted devices from the YAML registry and begins polling them immediately. Discovery continues in the background to find devices that were not yet known or were temporarily unavailable during an earlier run.
+
+---
+
+## Requirements
+
+| Component | Requirement |
+|---|---|
+| Python | 3.11+ |
+| MQTT broker | Any standards-compliant broker |
+| Target device | Mitsubishi Heavy Industries WF-RAC |
+| Network | Direct IP reachability to the devices on port `51443` |
+
+Install Python dependencies locally with:
+
+```bash
+pip install -r requirements.txt
+```
+
+---
+
+## Docker deployment
+
+Docker is the recommended deployment model.
+
+### docker-compose.yml
+
+```yaml
+services:
+  mqtt4mhi:
+    build: .
+    image: mqtt4mhi:latest
+    container_name: mqtt4mhi
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      LOG_LEVEL: "INFO"
+      MQTT_HOST: "mqtt-broker.local"
+      MQTT_PORT: "1883"
+      MQTT_USERNAME: ""
+      MQTT_PASSWORD: ""
+      MQTT_CLIENT_ID: "mqtt4mhi"
+      MQTT_TOPIC_PREFIX: "mqtt4mhi"
+      MQTT_DISCOVERY_PREFIX: "homeassistant"
+      MQTT_QOS: "1"
+      MQTT_RETAIN_DISCOVERY: "true"
+
+      BRIDGE_OPERATOR_ID: ""
+      BRIDGE_POLL_INTERVAL: "30"
+      BRIDGE_COMMAND_TIMEOUT: "10"
+      BRIDGE_PERSISTENCE_FILE: "/data/registry.yaml"
+      BRIDGE_PUBLISH_RAW: "false"
+
+      DISCOVERY_ENABLED: "true"
+      DISCOVERY_AUTO_ADOPT: "true"
+      DISCOVERY_SCAN_SUBNETS: "192.168.0.0/24,192.168.1.0/24"
+      DISCOVERY_SCAN_PORTS: "51443"
+      DISCOVERY_CONNECT_TIMEOUT: "1.5"
+      DISCOVERY_RESCAN_INTERVAL: "30"
+      DISCOVERY_PROBE_OPERATOR_IDS: "mqtt4mhi"
+    volumes:
+      - mqtt4mhi_data:/data
+
+volumes:
+  mqtt4mhi_data:
+```
+
+### Start the service
+
+```bash
+docker compose up -d --build
+```
+
+### View logs
+
+```bash
+docker logs -f mqtt4mhi
+```
+
+`network_mode: host` is recommended so the bridge can reach WF-RAC devices directly on the local network.
+
+---
+
+## Local execution
+
+```bash
+git clone <repo> mqtt4mhi
+cd mqtt4mhi
+cp config.example.yaml config.yaml
+python3 app.py --config config.yaml
+```
+
+Environment variables override YAML values when both are present.
+
+---
+
+## Configuration reference
+
+### Logging
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `LOG_LEVEL` | `INFO` | Python log level |
+| `PYTHONLOGLEVEL` | unset | Optional alternative log-level input |
+
+### MQTT
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `MQTT_HOST` | required | MQTT broker host or IP |
+| `MQTT_PORT` | `1883` | MQTT broker port |
+| `MQTT_USERNAME` | empty | MQTT username |
+| `MQTT_PASSWORD` | empty | MQTT password |
+| `MQTT_CLIENT_ID` | `mqtt4mhi` | MQTT client ID |
+| `MQTT_TOPIC_PREFIX` | `mqtt4mhi` | Root topic prefix |
+| `MQTT_DISCOVERY_PREFIX` | `homeassistant` | Home Assistant discovery root |
+| `MQTT_QOS` | `1` | MQTT QoS |
+| `MQTT_RETAIN_DISCOVERY` | `true` | Retain discovery payloads |
+
+### Bridge
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `BRIDGE_OPERATOR_ID` | auto | Stable operator UUID used with WF-RAC devices |
+| `BRIDGE_POLL_INTERVAL` | `30` | Poll interval in seconds |
+| `BRIDGE_COMMAND_TIMEOUT` | `10` | HTTPS timeout per device command |
+| `BRIDGE_PERSISTENCE_FILE` | `/data/registry.yaml` | YAML registry file path |
+| `BRIDGE_PUBLISH_RAW` | `false` | Publish optional raw attributes |
+
+### Discovery
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `DISCOVERY_ENABLED` | `true` | Enable automatic subnet scans |
+| `DISCOVERY_AUTO_ADOPT` | `true` | Enroll detected devices automatically |
+| `DISCOVERY_SCAN_SUBNETS` | `192.168.0.0/24,192.168.1.0/24` | Comma-separated subnets to scan |
+| `DISCOVERY_SCAN_PORTS` | `51443` | Comma-separated ports to probe |
+| `DISCOVERY_CONNECT_TIMEOUT` | `1.5` | TCP connect timeout in seconds |
+| `DISCOVERY_RESCAN_INTERVAL` | `30` | Minutes between background scans |
+| `DISCOVERY_PROBE_OPERATOR_IDS` | `mqtt4mhi` | Probe IDs used during initial checks |
+
+---
+
+## Registry
+
+Known devices are stored in a persistent YAML file, by default:
+
+```text
+/data/registry.yaml
+```
+
+The registry is the authoritative source for known devices during startup. Registry state is also published to MQTT for visibility:
+
+- `mqtt4mhi/registry/state` — full registry snapshot.
+- `mqtt4mhi/registry/<id>/config` — per-device registry view.
+
+This allows the bridge to restore known devices even if retained MQTT messages are unavailable.
+
+---
+
+## MQTT topics
+
+All topics are rooted at `MQTT_TOPIC_PREFIX`, which defaults to `mqtt4mhi`.
+
+### Bridge topics
+
+| Topic | Direction | Retained | Purpose |
+|---|---|---|---|
+| `mqtt4mhi/bridge/availability` | publish | yes | Bridge online/offline status |
+| `mqtt4mhi/registry/state` | publish | yes | Full JSON array of known registry entries |
+| `mqtt4mhi/registry/get` | subscribe | no | Trigger registry republish |
+| `mqtt4mhi/discovery/scan` | subscribe | no | Trigger immediate discovery scan |
+| `mqtt4mhi/discovery/reannounce` | subscribe | no | Republish Home Assistant discovery payloads |
+
+### Per-device topics
+
+`<id>` is always the device `airconId`.
+
+#### Published by the bridge
+
+| Topic | Retained | Description |
+|---|---|---|
+| `mqtt4mhi/<id>/state` | yes | Full JSON state snapshot |
+| `mqtt4mhi/<id>/state/<field>` | yes | Per-field state topic |
+| `mqtt4mhi/<id>/availability` | yes | `online` / `offline` |
+| `mqtt4mhi/<id>/enroll/result` | yes | Result of latest enrollment action |
+
+#### Subscribed by the bridge
+
+| Topic | Payload | Description |
+|---|---|---|
+| `mqtt4mhi/<id>/set` | JSON object | Multi-field state update |
+| `mqtt4mhi/<id>/set/<field>` | scalar | Single-field update |
+| `mqtt4mhi/<id>/command` | JSON object | Raw bridge command input |
+| `mqtt4mhi/<id>/ha/climate/set` | JSON object or scalar | Home Assistant-style climate command |
+| `mqtt4mhi/<id>/enroll` | any | Trigger enroll/re-enroll |
+| `mqtt4mhi/<id>/adopt` | `true` | Adopt a discovered device |
+| `mqtt4mhi/<id>/unlink` | `true` | Stop active polling but keep registry entry |
+| `mqtt4mhi/<id>/relink` | `true` | Resume polling of an unlinked device |
+| `mqtt4mhi/<id>/deregister` | `true` | Remove device from registry and purge related MQTT state |
+
+---
+
+## Supported writable fields
+
+| Field | Type | Values |
+|---|---|---|
+| `power` | bool | `true`, `false` |
+| `mode` | string | `auto`, `heat`, `cool`, `dry`, `fan_only` |
+| `fan` | string | `auto`, `quiet`, `low`, `medium`, `high`, `powerful` |
+| `target_temperature` | float | Typically `18.0` to `30.0` in `0.5` steps |
+| `vane_vertical` | string | `auto`, `high`, `up_mid`, `middle`, `down_mid`, `down`, `swing` |
+| `vane_horizontal` | string | `auto`, `left`, `left_mid`, `center`, `right_mid`, `right`, `wide`, `spot` |
+| `3d_auto` | bool | `true`, `false` |
+| `entrust` | bool | `true`, `false` |
+
+---
+
+## Published state fields
+
+Common published fields include:
+
+- `power`
+- `mode`
+- `fan`
+- `target_temperature`
+- `current_temperature`
+- `outdoor_temperature`
+- `vane_vertical`
+- `vane_horizontal`
+- `3d_auto`
+- `entrust`
+- `vacant`
+- `power_consumption_w`
+- `error`
+- `updated_by`
+- `remote_list`
+- `num_accounts`
+
+The exact content of the state JSON depends on the information returned by the device.
+
+---
+
+## Command examples
+
+### Set a single field
+
+```bash
+mosquitto_pub -h <MQTT_HOST> -p 1883 -u <MQTT_USER> -P <MQTT_PASSWORD> \
+  -t "mqtt4mhi/<AIRCON_ID>/set/target_temperature" -m "23.5"
+```
+
+### Set multiple fields
+
+```bash
+mosquitto_pub -h <MQTT_HOST> -p 1883 -u <MQTT_USER> -P <MQTT_PASSWORD> \
+  -t "mqtt4mhi/<AIRCON_ID>/set" \
+  -m '{"power": true, "mode": "heat", "target_temperature": 23.5, "fan": "quiet"}'
+```
+
+### Home Assistant climate-style command
+
+```bash
+mosquitto_pub -h <MQTT_HOST> -p 1883 -u <MQTT_USER> -P <MQTT_PASSWORD> \
+  -t "mqtt4mhi/<AIRCON_ID>/ha/climate/set" \
+  -m '{"mode":"heat","temperature":23.5,"fan_mode":"quiet"}'
+```
+
+### Trigger discovery republish
+
+```bash
+mosquitto_pub -h <MQTT_HOST> -p 1883 -u <MQTT_USER> -P <MQTT_PASSWORD> \
+  -t "mqtt4mhi/discovery/reannounce" -m "1"
+```
+
+---
+
+## Home Assistant MQTT Discovery
+
+For each adopted device, the bridge publishes retained discovery payloads under:
+
+```text
+homeassistant/<component>/mqtt4mhi_<id>_<entity>/config
+```
+
+Published discovery entities include:
+
+- Climate
+- Indoor temperature sensor
+- Outdoor temperature sensor
+- Power consumption sensor
+- Error code sensor
+- Availability binary sensor
+- Power switch
+- 3D auto switch
+- Entrust switch
+- Fan select
+- Vertical vane select
+- Horizontal vane select
+
+These payloads are also usable by platforms that support Home Assistant MQTT discovery conventions.
+
+---
+
+## Logging
+
+### INFO level
+
+INFO logging is intended for normal operations and includes:
+
+- startup and broker connection
+- device discovery and enrollment events
+- decoded device state summaries
+- incoming MQTT command summaries
+- outbound human-readable state command summaries
+- command result summaries
+
+### DEBUG level
+
+DEBUG logging includes protocol and implementation details such as:
+
+- raw HTTPS request and response bodies
+- low-level command encoding details
+- detailed merge overlays before command send
+- additional registry and discovery diagnostics
+
+---
+
+## Troubleshooting
+
+### No devices discovered
+
+Verify direct network access to the target device:
+
+```bash
+curl -sk -X POST https://<DEVICE_IP>:51443/beaver/command/getDeviceInfo \
+  -H 'Content-Type: application/json' \
+  -d '{"apiVer":"1.0","command":"getDeviceInfo","deviceId":"probe","operatorId":"probe","timestamp":1}'
+```
+
+If that fails, check network reachability, configured subnets, and Docker host networking.
+
+### Registry contains fewer devices than expected
+
+Known devices are restored from the YAML registry file, while background discovery continues to search for additional devices. If a device was temporarily unavailable earlier, it can be discovered and added during a later scan.
+
+### MQTT commands do not take effect
+
+Verify the device ID and topic path. The per-device MQTT topic always uses the device `airconId`.
+
+### Home Assistant entities do not appear
+
+Republish discovery payloads:
+
+```bash
+mosquitto_pub -h <MQTT_HOST> -p 1883 -u <MQTT_USER> -P <MQTT_PASSWORD> \
+  -t "mqtt4mhi/discovery/reannounce" -m "1"
+```
+
+---
+
+## Security notes
+
+- WF-RAC devices use self-signed TLS certificates on port `51443`, so HTTPS certificate verification is disabled for device communication.
+- Store MQTT credentials via environment variables or a local configuration file that is not committed to version control.
+- Do not publish operator IDs, credentials, or internal network information in public repositories.
+
+---
+
+## Files of interest
+
+| File | Role |
+|---|---|
+| `app.py` | Entry point and logging bootstrap |
+| `mqtt4mhi/bridge.py` | MQTT bridge orchestration |
+| `mqtt4mhi/wfrac.py` | WF-RAC protocol client and codec |
+| `mqtt4mhi/discovery.py` | Network discovery logic |
+| `mqtt4mhi/registry.py` | YAML-backed device registry |
+| `mqtt4mhi/config.py` | Configuration loader |
+| `docker-compose.yml` | Docker Compose deployment |
+| `config.example.yaml` | Example local configuration |
+
+---
+
+## Disclaimer
+
+This project is the result of an **AI-supported vibe-coding** process. As with any AI-generated or AI-assisted result, there is no guarantee of correctness, completeness, or fitness for a specific purpose. The implementation, configuration, and behavior should be validated carefully in the target environment before productive use.
+
+---
+
+## License
+
+[MIT](LICENSE)

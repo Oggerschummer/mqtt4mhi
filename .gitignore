@@ -1,0 +1,26 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.env
+.venv/
+venv/
+dist/
+build/
+*.log
+
+# Keep example but never commit real config
+config.yaml
+!config.example.yaml
+
+# Docker build artefacts
+*.tar.gz
+
+# Local helper / maintenance scripts not intended for publication
+deploy.sh
+setup_github.sh
+rewrite_repo_history.sh
+
+# Generated output artifacts
+output/
+*.zip
+*.sh

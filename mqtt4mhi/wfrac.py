@@ -1,0 +1,513 @@
+"""
+WF-RAC local protocol implementation.
+
+Protocol references:
+  [1] https://community.home-assistant.io/t/mitsubishi-wifi-module-wf-rac-smart-m-air/411025
+  [2] https://forum.iobroker.net/assets/uploads/files/1671273723273-mitsubishi-wf-rac.txt
+  [3] https://github.com/echoromeo/wfrac
+  [4] https://github.com/KRomstedt/wfrac
+
+Endpoint:   HTTPS POST https://<ip>:51443/beaver/command/<cmd>
+            (self-signed TLS cert, verify=False is required)
+Body:       {"apiVer":"1.0","command":"...","deviceId":"...","operatorId":"...","timestamp":<unix>}
+
+setAirconStat contents MUST contain:
+  { "airconId": "<hardware MAC>", "airconStat": "<b64-of-cmd+rcv>" }
+
+airconStat byte layout (after b64 decode, offset = arr[18]*4 + 21):
+  c[0]  model number (& 0x7F)
+  c[2]  power (bit0=running, bit1=always1), mode (bits3-5 & 0x3C), vaneUD msb (bits 6-7)
+  c[3]  fan (bits0-3 & 0x0F), vaneUD lsb (bits4-7 & 0xF0)
+  c[4]  preset temp * 2
+  c[6]  error code (& 0x7F)
+  c[10] vacant (bit0)
+  c[11] vane LR position (bits0-4)
+  c[12] vane LR enable (bits0-1), 3D auto (bits2-3)
+
+Value segment (c+19 to end-2):
+  [2]  indoor  temp index → _INDOOR_TEMP
+  [6]  outdoor temp index → _OUTDOOR_TEMP
+  [10],[11] power consumption * 0.25 W
+"""
+from __future__ import annotations
+
+import base64
+import logging
+import time
+from typing import Any
+
+import requests
+import urllib3
+urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+
+_LOG = logging.getLogger(__name__)
+API_VERSION = '1.0'
+
+# ── Temperature lookup tables ─────────────────────────────────────────────────
+
+_INDOOR_TEMP = [
+    -30.0,-30.0,-30.0,-30.0,-30.0,-30.0,-30.0,-30.0,-30.0,-30.0,-30.0,-30.0,-30.0,-30.0,-30.0,-30.0,
+    -29.0,-28.0,-27.0,-26.0,-25.0,-24.0,-23.0,-22.5,-22.0,-21.0,-20.0,-19.5,-19.0,-18.0,-17.5,-17.0,
+    -16.5,-16.0,-15.0,-14.5,-14.0,-13.5,-13.0,-12.5,-12.0,-11.5,-11.0,-10.5,-10.0,-9.5,-9.0,-8.6,
+    -8.3,-8.0,-7.5,-7.0,-6.5,-6.0,-5.6,-5.3,-5.0,-4.5,-4.0,-3.6,-3.3,-3.0,-2.6,-2.3,
+    -2.0,-1.6,-1.3,-1.0,-0.5,0.0,0.3,0.6,1.0,1.3,1.6,2.0,2.3,2.6,3.0,3.2,
+    3.5,3.7,4.0,4.3,4.6,5.0,5.3,5.6,6.0,6.3,6.6,7.0,7.2,7.5,7.7,8.0,
+    8.3,8.6,9.0,9.2,9.5,9.7,10.0,10.3,10.6,11.0,11.2,11.5,11.7,12.0,12.3,12.6,
+    13.0,13.2,13.5,13.7,14.0,14.2,14.5,14.7,15.0,15.3,15.6,16.0,16.2,16.5,16.7,17.0,
+    17.2,17.5,17.7,18.0,18.2,18.5,18.7,19.0,19.2,19.5,19.7,20.0,20.2,20.5,20.7,21.0,
+    21.2,21.5,21.7,22.0,22.2,22.5,22.7,23.0,23.2,23.5,23.7,24.0,24.2,24.5,24.7,25.0,
+    25.2,25.5,25.7,26.0,26.2,26.5,26.7,27.0,27.2,27.5,27.7,28.0,28.2,28.5,28.7,29.0,
+    29.2,29.5,29.7,30.0,30.2,30.5,30.7,31.0,31.3,31.6,32.0,32.2,32.5,32.7,33.0,33.2,
+    33.5,33.7,34.0,34.2,34.5,34.7,35.0,35.3,35.6,36.0,36.2,36.5,36.7,37.0,37.2,37.5,
+    37.7,38.0,38.3,38.6,39.0,39.2,39.5,39.7,40.0,40.3,40.6,41.0,41.2,41.5,41.7,42.0,
+    42.3,42.6,43.0,43.2,43.5,43.7,44.0,44.3,44.6,45.0,45.3,45.6,46.0,46.2,46.5,46.7,
+    47.0,47.3,47.6,48.0,48.3,48.6,49.0,49.3,49.6,50.0,50.3,50.6,51.0,51.3,51.6,52.0,
+]
+
+_OUTDOOR_TEMP = [
+    -50.0,-50.0,-50.0,-50.0,-50.0,-48.9,-46.0,-44.0,-42.0,-41.0,-39.0,-38.0,-37.0,-36.0,-35.0,-34.0,
+    -33.0,-32.0,-31.0,-30.0,-29.0,-28.5,-28.0,-27.0,-26.0,-25.5,-25.0,-24.0,-23.5,-23.0,-22.5,-22.0,
+    -21.5,-21.0,-20.5,-20.0,-19.5,-19.0,-18.5,-18.0,-17.5,-17.0,-16.5,-16.0,-15.5,-15.0,-14.6,-14.3,
+    -14.0,-13.5,-13.0,-12.6,-12.3,-12.0,-11.5,-11.0,-10.6,-10.3,-10.0,-9.6,-9.3,-9.0,-8.6,-8.3,
+    -8.0,-7.6,-7.3,-7.0,-6.6,-6.3,-6.0,-5.6,-5.3,-5.0,-4.6,-4.3,-4.0,-3.7,-3.5,-3.2,
+    -3.0,-2.6,-2.3,-2.0,-1.7,-1.5,-1.2,-1.0,-0.6,-0.3,0.0,0.2,0.5,0.7,1.0,1.3,
+    1.6,2.0,2.2,2.5,2.7,3.0,3.2,3.5,3.7,4.0,4.2,4.5,4.7,5.0,5.2,5.5,
+    5.7,6.0,6.2,6.5,6.7,7.0,7.2,7.5,7.7,8.0,8.2,8.5,8.7,9.0,9.2,9.5,
+    9.7,10.0,10.2,10.5,10.7,11.0,11.2,11.5,11.7,12.0,12.2,12.5,12.7,13.0,13.2,13.5,
+    13.7,14.0,14.2,14.4,14.6,14.8,15.0,15.2,15.5,15.7,16.0,16.2,16.5,16.7,17.0,17.2,
+    17.5,17.7,18.0,18.2,18.5,18.7,19.0,19.2,19.4,19.6,19.8,20.0,20.2,20.5,20.7,21.0,
+    21.2,21.5,21.7,22.0,22.2,22.5,22.7,23.0,23.2,23.5,23.7,24.0,24.2,24.5,24.7,25.0,
+    25.2,25.5,25.7,26.0,26.2,26.5,26.7,27.0,27.2,27.5,27.7,28.0,28.2,28.5,28.7,29.0,
+    29.2,29.5,29.7,30.0,30.2,30.5,30.7,31.0,31.3,31.6,32.0,32.2,32.5,32.7,33.0,33.2,
+    33.5,33.7,34.0,34.3,34.6,35.0,35.2,35.5,35.7,36.0,36.3,36.6,37.0,37.2,37.5,37.7,
+    38.0,38.3,38.6,39.0,39.3,39.6,40.0,40.3,40.6,41.0,41.3,41.6,42.0,42.3,42.6,43.0,
+]
+
+_MODE_MAP_READ  = {0x00:'auto', 0x08:'cool', 0x10:'heat', 0x0C:'fan_only', 0x04:'dry'}
+_FAN_MAP_READ   = {0x07:'auto', 0x00:'quiet', 0x01:'low', 0x02:'medium',
+                   0x06:'high', 0x0E:'powerful', 0x0F:'auto'}
+_MODE_MAP_WRITE = {'auto':0x00,'cool':0x08,'heat':0x10,'fan_only':0x0C,'fan':0x0C,'dry':0x04}
+_VANE_UD_MAP_WRITE = {
+    'auto':     (0x40, 0x00), 'high':     (0x00, 0x00), 'up_mid':   (0x00, 0x10),
+    'middle':   (0x00, 0x20), 'down_mid': (0x00, 0x30), 'down':     (0x00, 0x40),
+    'swing':    (0x80, 0xC0),
+}
+_VANE_LR_MAP_WRITE = {
+    'auto':(0x01,0x00),'left':(0x02,0x00),'left_mid':(0x02,0x01),'center':(0x02,0x02),
+    'right_mid':(0x02,0x03),'right':(0x02,0x04),'wide':(0x02,0x05),'spot':(0x02,0x06),
+}
+
+
+def _crc16_ccitt(data: list[int]) -> int:
+    crc = 0xFFFF
+    for b in data:
+        if b > 127:
+            b = b - 256
+        for i in range(8):
+            z  = (crc >> 15) & 1
+            z2 = (b >> (7 - i)) & 1
+            crc = (crc << 1) & 0xFFFF
+            if z2 ^ z:
+                crc ^= 0x1021
+    return crc & 0xFFFF
+
+
+def _temp_idx(byte_val: int) -> int:
+    if byte_val > 127:
+        return 256 + (byte_val - 256)
+    return 256 + byte_val
+
+
+# ── WFRACClient ───────────────────────────────────────────────────────────────
+
+class WFRACClient:
+    def __init__(self, ip: str, port: int, device_id: str, operator_id: str, timeout: int) -> None:
+        self.ip = ip
+        self.port = port
+        self.device_id = device_id
+        self.operator_id = operator_id
+        self.timeout = timeout
+        self._method: str | None = None
+        self._next_request_at: float = 0.0
+
+    def _post(self, command: str, contents: dict[str, Any] | None = None) -> dict[str, Any]:
+        body: dict[str, Any] = {
+            'apiVer': API_VERSION,
+            'command': command,
+            'deviceId': self.device_id,
+            'operatorId': self.operator_id,
+            'timestamp': int(time.time()),
+        }
+        if contents is not None:
+            body['contents'] = contents
+
+        now = time.time()
+        wait = self._next_request_at - now
+        if wait > 0:
+            _LOG.debug('Rate-limiting: sleeping %.2fs before %s', wait, command)
+            time.sleep(wait)
+
+        last_exc = None
+        session = requests.Session()
+        session.headers.update({'Connection': 'close'})
+
+        for protocol in self._protocol_order():
+            url = f'{protocol}://{self.ip}:{self.port}/beaver/command/{command}'
+            _LOG.debug('POST %s  body=%s', url, body)
+            try:
+                resp = session.post(url, json=body, timeout=self.timeout,
+                                    verify=False, allow_redirects=False)
+                _LOG.debug('Response HTTP %s from %s: %s',
+                          resp.status_code, command, resp.text[:500])
+                resp.raise_for_status()
+                result = resp.json()
+                self._method = protocol
+                if result.get('result', 0) != 0:
+                    _LOG.warning('Device non-zero result for %s: code=%s',
+                                 command, result.get('result'))
+                self._next_request_at = time.time() + 1.0
+                return result
+            except requests.exceptions.ConnectionError as exc:
+                _LOG.warning('%s connection error for %s: %s', protocol.upper(), command, exc)
+                last_exc = exc
+                continue
+            except requests.exceptions.Timeout:
+                _LOG.warning('%s timeout for %s after %ss', protocol.upper(), command, self.timeout)
+                last_exc = Exception(f'{protocol} timeout')
+                continue
+            except Exception as exc:
+                _LOG.warning('%s failed for %s: %s (%s)', protocol.upper(), command, exc, type(exc).__name__)
+                last_exc = exc
+                continue
+        raise last_exc
+
+    def _protocol_order(self) -> list[str]:
+        if self._method:
+            return [self._method]
+        return ['https', 'http']
+
+    def get_device_info(self) -> dict[str, Any]:
+        return self._post('getDeviceInfo')
+
+    def get_status(self) -> dict[str, Any]:
+        raw = self._post('getAirconStat')
+        contents = raw.get('contents', raw)
+        _LOG.debug(
+            'getAirconStat response: airconId=%s remoteList=%s numOfAccount=%s updatedBy=%s',
+            contents.get('airconId'), contents.get('remoteList'),
+            contents.get('numOfAccount'), contents.get('updatedBy'),
+        )
+        if not contents.get('airconStat'):
+            _LOG.warning(
+                'getAirconStat: no airconStat blob — device may not be ready '
+                'or deviceId/operatorId mismatch'
+            )
+        return raw
+
+    def update_account(self, aircon_id: str, timezone: str = 'Europe/Berlin') -> dict[str, Any]:
+        _LOG.info('Registering operatorId=%s on airconId=%s', self.operator_id, aircon_id)
+        return self._post('updateAccountInfo', contents={
+            'accountId': self.operator_id,
+            'airconId':  aircon_id,
+            'remote':    0,
+            'timezone':  timezone,
+        })
+
+    def delete_account(self, aircon_id: str) -> dict[str, Any]:
+        _LOG.info('Unregistering operatorId=%s from airconId=%s', self.operator_id, aircon_id)
+        return self._post('deleteAccountInfo', contents={
+            'accountId': self.operator_id,
+            'airconId':  aircon_id,
+        })
+
+    def set_status(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Send setAirconStat. payload MUST include airconId, airconStat."""
+        _LOG.debug('setAirconStat contents: airconId=%s stat=%s…',
+                  payload.get('airconId'), str(payload.get('airconStat', ''))[:20])
+        return self._post('setAirconStat', contents=payload)
+
+
+# ── Helpers ───────────────────────────────────────────────────────────────────
+
+def extract_operator_id(raw: dict[str, Any]) -> str:
+    contents = raw.get('contents', raw)
+    remote_list = contents.get('remoteList', [])
+    for entry in remote_list:
+        if entry and entry.strip():
+            _LOG.debug('Extracted operatorId from remoteList: %s', entry.strip())
+            return entry.strip()
+    _LOG.warning(
+        'remoteList is empty — no operator registered; use updateAccountInfo to register one'
+    )
+    return ''
+
+
+def extract_aircon_id(raw: dict[str, Any]) -> str:
+    contents = raw.get('contents', raw)
+    return contents.get('airconId', '')
+
+
+# ── Decode ────────────────────────────────────────────────────────────────────
+
+def _parse_aircon_stat(aircon_stat_b64: str) -> dict[str, Any]:
+    data = base64.b64decode(aircon_stat_b64)
+    arr  = list(data)
+    _LOG.debug('airconStat raw bytes (%d): %s', len(arr), ' '.join(f'{b:02X}' for b in arr))
+
+    if len(arr) < 22:
+        _LOG.warning('airconStat blob too short (%d bytes)', len(arr))
+        return {}
+
+    start = arr[18] * 4 + 21
+    if start + 18 > len(arr):
+        _LOG.warning('airconStat: offset %d out of range (len %d)', start, len(arr))
+        return {}
+
+    c         = arr[start:start + 18]
+    value_seg = arr[start + 19:len(arr) - 2] if start + 19 < len(arr) - 2 else []
+
+    _LOG.debug('airconStat decode: start=%d c=%s value_seg_len=%d',
+               start, ' '.join(f'{b:02X}' for b in c), len(value_seg))
+
+    running  = bool(c[2] & 0x01) if len(c) > 2 else False
+    mode_raw = c[2] & 0x3C if len(c) > 2 else 0
+    mode     = _MODE_MAP_READ.get(mode_raw, 'auto')
+    fan_raw  = c[3] & 0x0F if len(c) > 3 else 0x07
+    fan      = _FAN_MAP_READ.get(fan_raw, 'auto')
+    preset   = (c[4] / 2.0) if len(c) > 4 else 0.0
+
+    if len(c) > 3:
+        vud_msb = c[2] & 0xC0
+        vud_lsb = c[3] & 0xF0
+        if vud_msb == 0x40:
+            vane_v = 'auto'
+        elif vud_lsb == 0x00:  vane_v = 'high'
+        elif vud_lsb == 0x10:  vane_v = 'up_mid'
+        elif vud_lsb == 0x20:  vane_v = 'middle'
+        elif vud_lsb == 0x30:  vane_v = 'down_mid'
+        elif vud_lsb == 0xC0:  vane_v = 'swing'
+        else:                   vane_v = 'down'
+    else:
+        vane_v = 'auto'
+
+    if len(c) > 12:
+        vlr_enable = c[12] & 0x03
+        vlr_pos    = c[11] & 0x1F if len(c) > 11 else 0
+        if vlr_enable == 0x01:
+            vane_h = 'auto'
+        else:
+            names = ['left','left_mid','center','right_mid','right','wide','spot']
+            vane_h = names[vlr_pos] if vlr_pos < len(names) else 'center'
+    else:
+        vane_h = 'auto'
+
+    auto_3d = bool((c[12] & 0x0C) == 0x04) if len(c) > 12 else False
+    error   = c[6] & 0x7F if len(c) > 6 else 0
+    model   = c[0] & 0x7F if c else 0
+    vacant  = bool(c[10] & 0x01) if len(c) > 10 else False
+
+    indoor = outdoor = power_w = None
+    if len(value_seg) >= 8:
+        indoor  = _INDOOR_TEMP[_temp_idx(value_seg[2])]
+        outdoor = _OUTDOOR_TEMP[_temp_idx(value_seg[6])]
+    if len(value_seg) >= 12:
+        power_w = round(((value_seg[11] << 8) + value_seg[10]) * 0.25, 2)
+
+    entrust = bool((c[12] & 0x08) == 0x08) if len(c) > 12 else False
+    result = {
+        'power':               running,
+        'mode':                mode,
+        'fan':                 fan,
+        'target_temperature':  preset,
+        'vane_vertical':       vane_v,
+        'vane_horizontal':     vane_h,
+        '3d_auto':             auto_3d,
+        'entrust':             entrust,
+        'error':               error,
+        'model_nr':            model,
+        'vacant':              vacant,
+        'current_temperature': indoor,
+        'outdoor_temperature': outdoor,
+        'power_consumption_w': power_w,
+    }
+    _LOG.info(
+        'airconStat decoded: power=%s mode=%s fan=%s target=%.1f '
+        'indoor=%s outdoor=%s vane_ud=%s vane_lr=%s error=%s',
+        result['power'], result['mode'], result['fan'], result['target_temperature'],
+        result['current_temperature'], result['outdoor_temperature'],
+        result['vane_vertical'], result['vane_horizontal'], result['error'],
+    )
+    return result
+
+
+def normalize_status(raw: dict[str, Any]) -> dict[str, Any]:
+    contents     = raw.get('contents', raw)
+    aircon_stat  = contents.get('airconStat')
+    if not aircon_stat:
+        return {}
+    state = _parse_aircon_stat(aircon_stat)
+    state['aircon_id']         = contents.get('airconId', '')
+    state['led']               = bool(contents.get('ledStat', 0))
+    state['auto_heating']      = bool(contents.get('autoHeating', 0))
+    state['firmware_wireless'] = contents.get('wireless', {}).get('firmVer')
+    state['firmware_mcu']      = contents.get('mcu', {}).get('firmVer')
+    state['timezone']          = contents.get('timezone')
+    state['remote_list']       = contents.get('remoteList', [])
+    state['num_accounts']      = contents.get('numOfAccount', 0)
+    state['updated_by']        = contents.get('updatedBy')
+    return state
+
+
+# ── Encode ────────────────────────────────────────────────────────────────────
+
+def build_update(changes: dict[str, Any]) -> dict[str, Any]:
+    """Build airconStatCmd / airconStatRecv blobs from a partial changes dict.
+
+    Encoding follows jeatheak/Mitsubishi-WF-RAC-Integration rac_parser.py exactly:
+      command byte[2]:
+        OFF  → 0x02
+        ON   → 0x03
+        mode → 0x20/0x28/0x30/0x2C/0x24 ORed in
+        vaneUD msb → 0x40/0x80/0xC0 ORed in
+      receive byte[2]:
+        ON   → 0x01
+        mode → 0x00/0x08/0x10/0x0C/0x04 ORed in (but NOT 0 for auto, so auto adds nothing)
+        vaneUD msb → 0x40 for auto
+
+    IMPORTANT: the caller (bridge.apply_changes) MUST add 'airconId' to the
+    returned dict before passing to WFRACClient.set_status().
+
+    Accepted keys: power, mode, target_temperature, fan,
+                   vane_vertical, vane_horizontal, 3d_auto, vacant, entrust
+    """
+    _LOG.debug('build_update input: %s', changes)
+
+    stat   = bytearray([0, 0, 0, 0, 0, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+    stat_r = bytearray([0, 0, 0, 0, 0, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+
+    # ── Power ──────────────────────────────────────────────────────────
+    power = changes.get('power')
+    if power is not None:
+        if isinstance(power, str):
+            running = power.strip().lower() in {'true', '1', 'on', 'yes'}
+        else:
+            running = bool(power)
+    else:
+        running = False
+    _LOG.debug('build_update: power=%s → running=%s', power, running)
+
+    if running:
+        stat[2]   |= 0x03
+        stat_r[2] |= 0x01
+    else:
+        stat[2]   |= 0x02
+        # stat_r[2] stays 0x00 for off (no bit set)
+
+    # ── Mode ───────────────────────────────────────────────────────────
+    mode = str(changes.get('mode', 'auto')).strip().lower()
+    # command blob uses +0x20 offset; receive blob uses raw map
+    _CMD_MODE = {'auto': 0x20, 'cool': 0x28, 'heat': 0x30, 'fan_only': 0x2C, 'fan': 0x2C, 'dry': 0x24}
+    _RCV_MODE = {'auto': 0x00, 'cool': 0x08, 'heat': 0x10, 'fan_only': 0x0C, 'fan': 0x0C, 'dry': 0x04}
+    stat[2]   |= _CMD_MODE.get(mode, 0x20)
+    stat_r[2] |= _RCV_MODE.get(mode, 0x00)
+    _LOG.debug('build_update: mode=%s → cmd=0x%02X rcv=0x%02X',
+              mode, _CMD_MODE.get(mode, 0x20), _RCV_MODE.get(mode, 0x00))
+
+    # ── Fan ────────────────────────────────────────────────────────────
+    fan = str(changes.get('fan', 'auto')).strip().lower()
+    _CMD_FAN = {'auto': 0x0F, 'quiet': 0x08, 'low': 0x09, 'medium': 0x0A, 'high': 0x0E, 'powerful': 0x0E}
+    _RCV_FAN = {'auto': 0x07, 'quiet': 0x00, 'low': 0x01, 'medium': 0x02, 'high': 0x06, 'powerful': 0x06}
+    stat[3]   |= _CMD_FAN.get(fan, 0x0F)
+    stat_r[3] |= _RCV_FAN.get(fan, 0x07)
+
+    # ── Vane up/down ──────────────────────────────────────────────────
+    vane_ud = str(changes.get('vane_vertical', 'auto')).strip().lower()
+    # command blob
+    _CMD_UD = {
+        'auto':     (0xC0, 0x80), 'high':     (0x80, 0x80), 'up_mid':   (0x80, 0x90),
+        'middle':   (0x80, 0xA0), 'down_mid': (0x80, 0xB0), 'down':     (0x80, 0xC0),
+        'swing':    (0xC0, 0x80),
+    }
+    uc, ud = _CMD_UD.get(vane_ud, (0xC0, 0x80))
+    stat[2] |= uc
+    stat[3] |= ud
+    # receive blob
+    if vane_ud == 'auto':   stat_r[2] |= 0x40
+    elif vane_ud == 'up_mid': stat_r[3] |= 0x10
+    elif vane_ud == 'middle': stat_r[3] |= 0x20
+    elif vane_ud == 'down_mid': stat_r[3] |= 0x30
+    elif vane_ud == 'down': stat_r[3] |= 0x40
+    # high / swing → 0 (nothing extra)
+
+    # ── Vane left/right ───────────────────────────────────────────────
+    vane_lr = str(changes.get('vane_horizontal', 'auto')).strip().lower()
+    _CMD_LR = {
+        'auto':      (0x03, 0x10), 'left':     (0x02, 0x10), 'left_mid':  (0x02, 0x11),
+        'center':    (0x02, 0x12), 'right_mid':(0x02, 0x13), 'right':     (0x02, 0x14),
+        'wide':      (0x02, 0x15), 'spot':     (0x02, 0x16),
+    }
+    lc, lp = _CMD_LR.get(vane_lr, (0x03, 0x10))
+    stat[12] |= lc
+    stat[11] |= lp
+    if vane_lr == 'auto':
+        stat_r[12] |= 0x01
+    else:
+        names = ['left', 'left_mid', 'center', 'right_mid', 'right', 'wide', 'spot']
+        stat_r[11] |= names.index(vane_lr) if vane_lr in names else 0
+
+    # ── Temperature ───────────────────────────────────────────────────
+    temp = changes.get('target_temperature')
+    if temp is not None:
+        t = float(temp)
+        if mode in ('fan_only', 'fan'):
+            t = 25.0
+        stat[4]   |= int(t / 0.5) + 128
+        stat_r[4] |= int(t / 0.5)
+        _LOG.debug('build_update: target_temperature=%.1f → stat[4]=0x%02X stat_r[4]=0x%02X',
+                  t, stat[4], stat_r[4])
+
+    # ── 3D Auto / Entrust ─────────────────────────────────────────────
+    auto_3d = changes.get('3d_auto')
+    entrust = changes.get('entrust')
+
+    if entrust is not None:
+        entrust_on = str(entrust).strip().lower() in {'true', '1', 'on', 'yes'} if isinstance(entrust, str) else bool(entrust)
+    else:
+        entrust_on = False
+
+    if auto_3d is not None:
+        auto_3d_on = str(auto_3d).strip().lower() in {'true', '1', 'on', 'yes'} if isinstance(auto_3d, str) else bool(auto_3d)
+    else:
+        auto_3d_on = False
+
+    bits = 0x00
+    if entrust_on:
+        bits |= 0x08
+    if auto_3d_on:
+        bits |= 0x04
+    stat[12] |= bits
+
+    # ── CRC + pack ────────────────────────────────────────────────────
+    def with_crc(b: bytearray) -> bytearray:
+        b = b + bytearray([1, 255, 255, 255, 255])
+        crc = _crc16_ccitt(list(b))
+        return b + bytearray([crc & 0xFF, (crc >> 8) & 0xFF])
+
+    cmd_bytes = with_crc(stat)
+    rcv_bytes = with_crc(stat_r)
+    _LOG.debug('build_update cmd: %s', ' '.join(f'{b:02X}' for b in cmd_bytes))
+    _LOG.debug('build_update rcv: %s', ' '.join(f'{b:02X}' for b in rcv_bytes))
+
+    combined = cmd_bytes + rcv_bytes
+    aircon_stat_b64 = base64.b64encode(bytes(combined)).decode()
+    _LOG.debug('build_update airconStat=%s…', aircon_stat_b64[:20])
+
+    # NOTE: airconId is intentionally NOT included here.
+    # bridge.apply_changes() adds it: payload['airconId'] = runtime.config.device_id
+    return {'airconStat': aircon_stat_b64}
+
+    # NOTE: airconId is intentionally NOT included here.
+    # bridge.apply_changes() adds it: payload['airconId'] = runtime.config.device_id
+
+    # NOTE: airconId is intentionally NOT included here.
+    # bridge.apply_changes() adds it: payload['airconId'] = runtime.config.device_id

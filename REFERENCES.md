@@ -1,0 +1,64 @@
+# References & Acknowledgements
+
+mqtt4mhi stands on the shoulders of community reverse-engineering work and
+open-source projects. All upstream sources are listed here in the interest of
+full transparency and proper attribution.
+
+---
+
+## WF-RAC Protocol
+
+| # | Source | Role in this project |
+|---|--------|----------------------|
+| 1 | [HA Community – Mitsubishi WF-RAC Smart M-Air](https://community.home-assistant.io/t/mitsubishi-wifi-module-wf-rac-smart-m-air/411025) | Primary protocol reverse-engineering thread. HTTP API endpoints, JSON body format, `airconStat` byte layout, CRC16-CCITT calculation, and `updateAccountInfo` / `deleteAccountInfo` operator-ID registration flow. |
+| 2 | [ioBroker Forum – WF-RAC protocol notes](https://forum.iobroker.net/assets/uploads/files/1671273723273-mitsubishi-wf-rac.txt) | Byte-level documentation of `airconStat` and `airconStatCmd`/`airconStatRecv` blobs, temperature lookup tables, mode/fan/vane encodings. |
+| 3 | [echoromeo/wfrac](https://github.com/echoromeo/wfrac) — *MIT licence* | Open-source aiohttp-based WF-RAC client. Directly informed `_crc16_ccitt`, `build_update`, and the `normalize_status` decode logic in `wfrac.py`. |
+| 4 | [jeatheak/Mitsubishi-WF-RAC-Integration](https://github.com/jeatheak/Mitsubishi-WF-RAC-Integration) — *MIT licence* | Home Assistant custom component. `rac_parser.py` is referenced as the canonical encoding reference for `airconStatCmd`/`airconStatRecv` byte construction. |
+| 5 | [KRomstedt/wfrac](https://github.com/KRomstedt/wfrac) | HA custom component. Referenced for `setAirconStat` contents field naming (`airconId`, `airconStatCmd`, `airconStatRecv`) and HTTPS-on-51443 transport confirmation. |
+| 6 | [d4rkd0s/WF-RAC](https://github.com/d4rkd0s/WF-RAC) | Node-RED flows. Additional confirmation of JSON payload structure and enrollment flow. |
+
+---
+
+## MQTT & Home Assistant Discovery
+
+| # | Source | Role |
+|---|--------|------|
+| 7 | [Home Assistant – MQTT Discovery](https://www.home-assistant.io/integrations/mqtt/#mqtt-discovery) | Canonical specification for discovery topic format, required payload fields, and `device` object structure used in `publish_discovery()`. |
+| 8 | [Home Assistant – MQTT Climate integration](https://www.home-assistant.io/integrations/climate.mqtt/) | Topic naming conventions for `mode_cmd_t`, `temp_cmd_t`, `fan_mode_cmd_t`, `swing_mode_cmd_t`. |
+| 9 | [Eclipse Paho MQTT Python – paho-mqtt v2](https://eclipse.dev/paho/index.php?page=clients/python/index.php) — *EPL-2.0 / EDL-1.0* | MQTT client library used for all broker communication. `CallbackAPIVersion.VERSION2` required for paho-mqtt ≥ 2.0. |
+
+---
+
+## Docker & Infrastructure
+
+| # | Source | Role |
+|---|--------|------|
+| 10 | [Docker Compose file reference](https://docs.docker.com/compose/compose-file/) | Schema for `docker-compose.yml`. `network_mode: host` required for LAN device reachability. |
+| 11 | [python:3.11-slim (Docker Hub)](https://hub.docker.com/_/python) | Base image. ARM64-compatible for Raspberry Pi 4/5. |
+
+---
+
+## Security Note
+
+The WF-RAC firmware uses a self-signed TLS certificate on port 51443. All
+community implementations use `verify=False` with `urllib3.InsecureRequestWarning`
+suppressed because the firmware certificate cannot be replaced. This is confirmed
+by references [3], [4], [5], and [6].
+
+---
+
+## Licence Summary of Dependencies
+
+| Package | Licence |
+|---------|---------|
+| paho-mqtt | EPL-2.0 / EDL-1.0 |
+| requests | Apache-2.0 |
+| pyyaml | MIT |
+| urllib3 | MIT |
+| Python standard library | PSF-2.0 |
+
+This project is released under the **MIT licence** (see `LICENSE`).
+
+---
+
+*Last updated: 2026-06-04*

@@ -1,0 +1,203 @@
+uid: mhi_ac_widget
+label: MHI AC Widget
+description: Responsive control widget for MHI2MQTT AC devices
+tags:
+  - climate
+  - hvac
+  - ac
+props:
+  parameters:
+    - name: title
+      label: Widget title
+      type: TEXT
+      required: false
+    - name: power_item
+      label: Power item (Switch)
+      type: TEXT
+      required: true
+      context: item
+    - name: setpoint_item
+      label: Setpoint item (Number:Temperature)
+      type: TEXT
+      required: true
+      context: item
+    - name: current_temp_item
+      label: Current temperature item (Number:Temperature)
+      type: TEXT
+      required: true
+      context: item
+    - name: mode_item
+      label: Mode item (String)
+      type: TEXT
+      required: true
+      context: item
+    - name: fan_item
+      label: Fan item (String)
+      type: TEXT
+      required: false
+      context: item
+    - name: swing_item
+      label: Swing item (String)
+      type: TEXT
+      required: false
+      context: item
+    - name: min_temp
+      label: Min setpoint
+      type: DECIMAL
+      required: false
+      default: 18
+    - name: max_temp
+      label: Max setpoint
+      type: DECIMAL
+      required: false
+      default: 30
+    - name: step_temp
+      label: Setpoint step
+      type: DECIMAL
+      required: false
+      default: 0.5
+component: f7-card
+config:
+  style:
+    border-radius: 16px
+    overflow: hidden
+slots:
+  default:
+    - component: f7-block
+      config:
+        style:
+          margin: 0
+          padding: 12px
+      slots:
+        default:
+          - component: f7-row
+            config:
+              style:
+                margin: 0
+                align-items: center
+            slots:
+              default:
+                - component: f7-col
+                  config:
+                    width: 75
+                  slots:
+                    default:
+                      - component: Label
+                        config:
+                          text: "=props.title || 'AC'"
+                          style:
+                            font-size: 1.05rem
+                            font-weight: 600
+                            display: block
+                      - component: Label
+                        config:
+                          text: "=((items[props.current_temp_item] && items[props.current_temp_item].displayState) ? items[props.current_temp_item].displayState : '-') + ' / ' + ((items[props.setpoint_item] && items[props.setpoint_item].displayState) ? items[props.setpoint_item].displayState : '-')"
+                          style:
+                            color: var(--f7-text-color)
+                            opacity: 0.7
+                            font-size: 0.95rem
+                            display: block
+                - component: f7-col
+                  config:
+                    width: 25
+                    style:
+                      text-align: right
+                  slots:
+                    default:
+                      - component: oh-toggle
+                        config:
+                          item: "=props.power_item"
+
+          - component: oh-slider
+            config:
+              item: "=props.setpoint_item"
+              min: "=props.min_temp || 18"
+              max: "=props.max_temp || 30"
+              step: "=props.step_temp || 0.5"
+              scale: true
+              label: true
+              style:
+                margin-top: 12px
+                margin-left: 0
+                margin-right: 0
+
+          - component: f7-segmented
+            config:
+              strong: true
+              style:
+                width: 100%
+                margin-top: 12px
+            slots:
+              default:
+                - component: oh-button
+                  config:
+                    text: Auto
+                    action: command
+                    actionItem: "=props.mode_item"
+                    actionCommand: auto
+                    fill: "=items[props.mode_item] && items[props.mode_item].state == 'auto'"
+                - component: oh-button
+                  config:
+                    text: Heat
+                    action: command
+                    actionItem: "=props.mode_item"
+                    actionCommand: heat
+                    fill: "=items[props.mode_item] && items[props.mode_item].state == 'heat'"
+                - component: oh-button
+                  config:
+                    text: Cool
+                    action: command
+                    actionItem: "=props.mode_item"
+                    actionCommand: cool
+                    fill: "=items[props.mode_item] && items[props.mode_item].state == 'cool'"
+                - component: oh-button
+                  config:
+                    text: Dry
+                    action: command
+                    actionItem: "=props.mode_item"
+                    actionCommand: dry
+                    fill: "=items[props.mode_item] && items[props.mode_item].state == 'dry'"
+                - component: oh-button
+                  config:
+                    text: Fan
+                    action: command
+                    actionItem: "=props.mode_item"
+                    actionCommand: fan_only
+                    fill: "=items[props.mode_item] && items[props.mode_item].state == 'fan_only'"
+
+          - component: f7-row
+            config:
+              visible: "=props.fan_item || props.swing_item"
+              style:
+                margin-top: 12px
+                row-gap: 8px
+            slots:
+              default:
+                - component: f7-col
+                  config:
+                    width: "=props.fan_item && props.swing_item ? 50 : 100"
+                    visible: "=!!props.fan_item"
+                  slots:
+                    default:
+                      - component: oh-button
+                        config:
+                          action: options
+                          actionItem: "=props.fan_item"
+                          text: "=items[props.fan_item] && items[props.fan_item].displayState ? 'Fan: ' + items[props.fan_item].displayState : 'Fan'"
+                          outline: true
+                          style:
+                            width: 100%
+                - component: f7-col
+                  config:
+                    width: "=props.fan_item && props.swing_item ? 50 : 100"
+                    visible: "=!!props.swing_item"
+                  slots:
+                    default:
+                      - component: oh-button
+                        config:
+                          action: options
+                          actionItem: "=props.swing_item"
+                          text: "=items[props.swing_item] && items[props.swing_item].displayState ? 'Swing: ' + items[props.swing_item].displayState : 'Swing'"
+                          outline: true
+                          style:
+                            width: 100%
