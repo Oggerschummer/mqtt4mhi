@@ -64,7 +64,7 @@ Docker is the recommended deployment model.
 services:
   mqtt4mhi:
     build: .
-    image: mqtt4mhi:1.1.0
+    image: mqtt4mhi:1.2.0
     container_name: mqtt4mhi
     restart: unless-stopped
     network_mode: host
@@ -191,7 +191,7 @@ The registry is the authoritative source for known devices during startup. Regis
 
 This allows the bridge to restore known devices even if retained MQTT messages are unavailable.
 
-Since 1.1.0 each entry also stores `mac`, `account_mode` (`v1`/`v2`), `account_fallback`, the firmware versions (`firm_type`, `wireless_ver`, `mcu_ver`) and `schema_version`.
+Since 1.1.0 each entry also stores `mac`, `account_mode` (`v1`/`v2`), `account_fallback`, the firmware versions (`firm_type`, `wireless_ver`, `mcu_ver`) and `schema_version`. Since 1.2.0 also `vane_horizontal_cmd`, `auto_3d_cmd` and `byte12_legacy` (see *Published state fields*).
 
 ---
 
@@ -260,7 +260,8 @@ All topics are rooted at `MQTT_TOPIC_PREFIX`, which defaults to `mqtt4mhi`.
 | `mqtt4mhi/<id>/set` | JSON object | Multi-field state update |
 | `mqtt4mhi/<id>/set/<field>` | scalar | Single-field update |
 | `mqtt4mhi/<id>/command` | JSON object | Raw bridge command input |
-| `mqtt4mhi/<id>/ha/climate/set` | JSON object or scalar | Home Assistant-style climate command |
+| `mqtt4mhi/<id>/ha/climate/set` | JSON object or scalar | Home Assistant-style climate command (legacy; scalars like `high` are ambiguous here) |
+| `mqtt4mhi/<id>/ha/climate/<attr>/set` | scalar | One attribute: `mode`, `temperature`, `fan_mode`, `swing_mode` (used by the discovery payloads) |
 | `mqtt4mhi/<id>/enroll` | any | Trigger enroll/re-enroll |
 | `mqtt4mhi/<id>/adopt` | `true` | Adopt a discovered device |
 | `mqtt4mhi/<id>/unlink` | `true` | Stop active polling but keep registry entry |
@@ -275,9 +276,9 @@ All topics are rooted at `MQTT_TOPIC_PREFIX`, which defaults to `mqtt4mhi`.
 |---|---|---|
 | `power` | bool | `true`, `false` |
 | `mode` | string | `auto`, `heat`, `cool`, `dry`, `fan_only` |
-| `fan` | string | `auto`, `quiet`, `low`, `medium`, `high`, `powerful` |
+| `fan` | string | `auto`, `quiet`, `low`, `medium`, `high` (`powerful` = alias of `high`) |
 | `target_temperature` | float | `18.0` to `30.0`; rounded to `0.5` steps and clamped to that range |
-| `vane_vertical` | string | `auto`, `high`, `up_mid`, `middle`, `down_mid`, `down`, `swing` |
+| `vane_vertical` | string | `auto`, `high`, `up_mid`, `middle`, `down_mid` (aliases: `down` = `down_mid`, `swing` = `auto`) |
 | `vane_horizontal` | string | `auto`, `left`, `left_mid`, `center`, `right_mid`, `right`, `wide`, `spot` |
 | `3d_auto` | bool | `true`, `false` |
 | `entrust` | bool | Alias of `3d_auto` (deprecated) |
@@ -290,6 +291,7 @@ Common published fields include:
 
 - `power`
 - `mode`
+- `hvac_mode` (`off` while the unit is off, otherwise `mode`)
 - `fan`
 - `target_temperature`
 - `current_temperature`
@@ -297,15 +299,19 @@ Common published fields include:
 - `vane_vertical`
 - `vane_horizontal`
 - `3d_auto`
-- `entrust`
+- `entrust` (same value as `3d_auto`, deprecated)
 - `vacant`
 - `power_consumption_w`
-- `error`
+- `error` (numeric) and `error_code` (`00`, `E<n>` or `M<nn>`)
 - `updated_by`
 - `remote_list`
 - `num_accounts`
 
 The exact content of the state JSON depends on the information returned by the device.
+
+**Horizontal vane and 3D auto on older indoor units.** Units on the legacy bus report byte 12 of the state block as a constant, so horizontal vane and 3D auto always read back as `auto`/off. When the readback disagrees with the last command twice in a row, the bridge treats the unit as such (`byte12_legacy` in the registry), reports the last commanded values instead and keeps sending them with every command, so changing e.g. the temperature does not reset them. Changes made with the IR remote cannot be seen on these units.
+
+**Availability.** A device is reported `offline` after 3 failed polls in a row (not on a single miss) and `online` again with the next successful poll. On shutdown (`SIGTERM`, e.g. `docker stop`) the bridge marks all devices and itself `offline`. If the bridge dies without shutting down, only `mqtt4mhi/bridge/availability` turns `offline` (MQTT last will): consumers should check it together with the device topic. The discovery payloads already do (`availability_mode: all`).
 
 ---
 
@@ -332,6 +338,9 @@ mosquitto_pub -h <MQTT_HOST> -p 1883 -u <MQTT_USER> -P <MQTT_PASSWORD> \
 mosquitto_pub -h <MQTT_HOST> -p 1883 -u <MQTT_USER> -P <MQTT_PASSWORD> \
   -t "mqtt4mhi/<AIRCON_ID>/ha/climate/set" \
   -m '{"mode":"heat","temperature":23.5,"fan_mode":"quiet"}'
+
+mosquitto_pub -h <MQTT_HOST> -p 1883 -u <MQTT_USER> -P <MQTT_PASSWORD> \
+  -t "mqtt4mhi/<AIRCON_ID>/ha/climate/swing_mode/set" -m "middle"
 ```
 
 ### Trigger discovery republish
@@ -361,12 +370,13 @@ Published discovery entities include:
 - Availability binary sensor
 - Power switch
 - 3D auto switch
-- Entrust switch
 - Fan select
 - Vertical vane select
 - Horizontal vane select
 
 These payloads are also usable by platforms that support Home Assistant MQTT discovery conventions.
+
+Since 1.2.0 the climate entity reports `hvac_mode` (shows `off` while the unit is off), uses one command topic per attribute, offers the vertical vane positions as swing modes, and every entity is available only while both bridge and device are online. The former Entrust switch is removed (it duplicated 3D auto).
 
 ---
 
