@@ -57,15 +57,44 @@ def _persist_operator_id(config_path: str | None, operator_id: str) -> None:
     )
 
 
+HEALTH_FILE = Path('/tmp/mqtt4mhi-health.json')
+
+
+def healthcheck(path: Path = HEALTH_FILE, now: float | None = None) -> tuple[bool, str]:
+    """Healthy while the main loop runs (heartbeat fresh) and MQTT is connected.
+
+    Unreachable air conditioners do not count: a restart would not fix them.
+    """
+    import json
+    import time
+    try:
+        data = json.loads(path.read_text())
+    except Exception as exc:
+        return False, f'no heartbeat: {exc}'
+    age = (now if now is not None else time.time()) - float(data.get('ts', 0))
+    limit = 3 * float(data.get('poll_interval_seconds', 30)) + 120
+    if age > limit:
+        return False, f'heartbeat {age:.0f}s old (limit {limit:.0f}s)'
+    if not data.get('mqtt_connected'):
+        return False, 'MQTT not connected'
+    return True, f"ok: {data.get('devices_online', 0)}/{data.get('devices', 0)} device(s) online"
+
+
 def main() -> None:
-    _setup_logging()
     parser = argparse.ArgumentParser(description='MHI WF-RAC to MQTT bridge (mqtt4mhi)')
     parser.add_argument(
         '--config',
         default=None,
         help='Path to config.yaml (optional – all settings can be supplied via env vars)',
     )
+    parser.add_argument('--healthcheck', action='store_true',
+                        help='Check the running bridge (Docker HEALTHCHECK) and exit 0/1')
     args = parser.parse_args()
+    if args.healthcheck:
+        ok, message = healthcheck()
+        print(message)
+        sys.exit(0 if ok else 1)
+    _setup_logging()
 
     # Fall back to well-known paths if --config not given
     config_path: str | None = args.config

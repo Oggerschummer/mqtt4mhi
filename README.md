@@ -10,7 +10,7 @@ MQTT bridge for **Mitsubishi Heavy Industries WF-RAC** Wi-Fi adapters.
 
 ## Features
 
-- Automatic discovery of WF-RAC devices on configured subnets; periodic rescans follow IP changes.
+- Automatic discovery of WF-RAC devices on configured subnets; periodic rescans follow IP changes. Only hosts that answer `getDeviceInfo` with an `airconId` count as WF-RAC devices.
 - One retained JSON state per device, published only when it changes.
 - Commands as JSON (`<id>/set`) or per field (`<id>/set/<field>`), validated before they are sent.
 - Home Assistant MQTT discovery: one message per device (default) or per entity.
@@ -33,7 +33,7 @@ app.py
       └── mqtt4mhi.wfrac          # HTTPS client and WF-RAC protocol codec
 ```
 
-At startup the bridge restores adopted devices from the registry and starts polling them. Discovery rescans every `DISCOVERY_RESCAN_INTERVAL` minutes, and earlier (at most every 5 minutes) when an adopted device has been unreachable for 3 polls in a row. A known device found at a new IP address is switched to it while running; its name, area and account data stay as registered.
+At startup the bridge restores adopted devices from the registry and starts polling them. Devices are polled in parallel; while a device is offline its requests time out after 3 s instead of `BRIDGE_COMMAND_TIMEOUT`, so it does not delay the others. Discovery rescans every `DISCOVERY_RESCAN_INTERVAL` minutes, and earlier (at most every 5 minutes) when an adopted device has been unreachable for 3 polls in a row. A known device found at a new IP address is switched to it while running; its name, area and account data stay as registered.
 
 ---
 
@@ -62,7 +62,7 @@ pip install -r requirements.txt
 services:
   mqtt4mhi:
     build: .
-    image: mqtt4mhi:2.0.0
+    image: mqtt4mhi:2.1.0
     container_name: mqtt4mhi
     restart: unless-stopped
     network_mode: host
@@ -88,6 +88,8 @@ docker logs -f mqtt4mhi
 ```
 
 `network_mode: host` is recommended so the bridge can reach WF-RAC devices directly on the local network. `docker stop` (SIGTERM) marks the bridge and all devices `offline` before exiting.
+
+The image has a Docker healthcheck (`python3 app.py --healthcheck`): the container is healthy while the main loop runs and the MQTT connection is up. Unreachable air conditioners do not make it unhealthy, since a restart would not bring them back; they show up as `offline` on MQTT instead.
 
 ---
 
@@ -339,6 +341,17 @@ Publish `bridge/request/reannounce`, check `MQTT_DISCOVERY_MODE` and `MQTT_DISCO
 
 ---
 
+## Development
+
+```bash
+pip install -r requirements-dev.txt
+python -m pytest
+```
+
+The tests need neither a broker nor a device: they replace the MQTT client and simulate a WF-RAC module (account formats V1/V2, legacy bus, energy counter). GitHub Actions runs them on every push for Python 3.11–3.13.
+
+---
+
 ## Security notes
 
 - WF-RAC devices use self-signed TLS certificates on port `51443`, so certificate verification is disabled for device communication.
@@ -360,6 +373,7 @@ Publish `bridge/request/reannounce`, check `MQTT_DISCOVERY_MODE` and `MQTT_DISCO
 | `mqtt4mhi/config.py` | Configuration loader |
 | `docker-compose.yml` | Docker Compose deployment |
 | `config.example.yaml` | Example configuration |
+| `tests/` | pytest suite with a simulated WF-RAC module |
 
 ---
 
