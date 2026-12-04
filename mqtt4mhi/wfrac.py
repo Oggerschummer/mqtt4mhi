@@ -117,17 +117,15 @@ _OUTDOOR_TEMP = [
 
 _MODE_MAP_READ  = {0x00:'auto', 0x08:'cool', 0x10:'heat', 0x0C:'fan_only', 0x04:'dry'}
 _FAN_MAP_READ   = {0x07:'auto', 0x00:'quiet', 0x01:'low', 0x02:'medium',
-                   0x06:'high', 0x0E:'powerful', 0x0F:'auto'}
-_MODE_MAP_WRITE = {'auto':0x00,'cool':0x08,'heat':0x10,'fan_only':0x0C,'fan':0x0C,'dry':0x04}
-_VANE_UD_MAP_WRITE = {
-    'auto':     (0x40, 0x00), 'high':     (0x00, 0x00), 'up_mid':   (0x00, 0x10),
-    'middle':   (0x00, 0x20), 'down_mid': (0x00, 0x30), 'down':     (0x00, 0x40),
-    'swing':    (0x80, 0xC0),
-}
-_VANE_LR_MAP_WRITE = {
-    'auto':(0x01,0x00),'left':(0x02,0x00),'left_mid':(0x02,0x01),'center':(0x02,0x02),
-    'right_mid':(0x02,0x03),'right':(0x02,0x04),'wide':(0x02,0x05),'spot':(0x02,0x06),
-}
+                   0x06:'high', 0x0E:'high', 0x0F:'auto'}
+# Options the bridge publishes. Aliases are still accepted on write.
+FAN_OPTIONS = ['auto', 'quiet', 'low', 'medium', 'high']
+VANE_VERTICAL_OPTIONS = ['auto', 'high', 'up_mid', 'middle', 'down_mid']
+VANE_HORIZONTAL_OPTIONS = ['auto', 'left', 'left_mid', 'center', 'right_mid', 'right', 'wide', 'spot']
+# Write aliases: 'powerful' had the same encoding as 'high'; 'down' was not a
+# valid position (the unit has auto + 4); 'swing' was encoded like 'auto'.
+FAN_ALIASES = {'powerful': 'high'}
+VANE_VERTICAL_ALIASES = {'down': 'down_mid', 'swing': 'auto'}
 
 
 def _crc16_ccitt(data: list[int]) -> int:
@@ -420,16 +418,11 @@ def _parse_aircon_stat(aircon_stat_b64: str) -> dict[str, Any]:
     preset   = (c[4] / 2.0) if len(c) > 4 else 0.0
 
     if len(c) > 3:
-        vud_msb = c[2] & 0xC0
-        vud_lsb = c[3] & 0xF0
-        if vud_msb == 0x40:
+        positions = {0x00: 'high', 0x10: 'up_mid', 0x20: 'middle', 0x30: 'down_mid'}
+        if c[2] & 0xC0 == 0x40:
             vane_v = 'auto'
-        elif vud_lsb == 0x00:  vane_v = 'high'
-        elif vud_lsb == 0x10:  vane_v = 'up_mid'
-        elif vud_lsb == 0x20:  vane_v = 'middle'
-        elif vud_lsb == 0x30:  vane_v = 'down_mid'
-        elif vud_lsb == 0xC0:  vane_v = 'swing'
-        else:                   vane_v = 'down'
+        else:
+            vane_v = positions.get(c[3] & 0xF0, 'auto')
     else:
         vane_v = 'auto'
 
@@ -446,6 +439,10 @@ def _parse_aircon_stat(aircon_stat_b64: str) -> dict[str, Any]:
 
     auto_3d = bool((c[12] & 0x0C) == 0x04) if len(c) > 12 else False
     error   = c[6] & 0x7F if len(c) > 6 else 0
+    if len(c) > 6 and c[6] & 0x80:
+        error_code = f'M{error:02d}'
+    else:
+        error_code = '00' if error == 0 else f'E{error}'
     model   = c[0] & 0x7F if c else 0
     vacant  = bool(c[10] & 0x01) if len(c) > 10 else False
 
@@ -464,11 +461,13 @@ def _parse_aircon_stat(aircon_stat_b64: str) -> dict[str, Any]:
         '3d_auto':             auto_3d,
         'entrust':             entrust,
         'error':               error,
+        'error_code':          error_code,
         'model_nr':            model,
         'vacant':              vacant,
         'current_temperature': indoor,
         'outdoor_temperature': outdoor,
         'power_consumption_w': power_w,
+        '_byte12':             c[12] if len(c) > 12 else None,
     }
     _LOG.info(
         'airconStat decoded: power=%s mode=%s fan=%s target=%.1f '
@@ -569,18 +568,19 @@ def build_update(changes: dict[str, Any]) -> dict[str, Any]:
 
     # ── Fan ────────────────────────────────────────────────────────────
     fan = str(changes.get('fan', 'auto')).strip().lower()
-    _CMD_FAN = {'auto': 0x0F, 'quiet': 0x08, 'low': 0x09, 'medium': 0x0A, 'high': 0x0E, 'powerful': 0x0E}
-    _RCV_FAN = {'auto': 0x07, 'quiet': 0x00, 'low': 0x01, 'medium': 0x02, 'high': 0x06, 'powerful': 0x06}
+    fan = FAN_ALIASES.get(fan, fan)
+    _CMD_FAN = {'auto': 0x0F, 'quiet': 0x08, 'low': 0x09, 'medium': 0x0A, 'high': 0x0E}
+    _RCV_FAN = {'auto': 0x07, 'quiet': 0x00, 'low': 0x01, 'medium': 0x02, 'high': 0x06}
     stat[3]   |= _CMD_FAN.get(fan, 0x0F)
     stat_r[3] |= _RCV_FAN.get(fan, 0x07)
 
     # ── Vane up/down ──────────────────────────────────────────────────
     vane_ud = str(changes.get('vane_vertical', 'auto')).strip().lower()
+    vane_ud = VANE_VERTICAL_ALIASES.get(vane_ud, vane_ud)
     # command blob
     _CMD_UD = {
         'auto':     (0xC0, 0x80), 'high':     (0x80, 0x80), 'up_mid':   (0x80, 0x90),
-        'middle':   (0x80, 0xA0), 'down_mid': (0x80, 0xB0), 'down':     (0x80, 0xC0),
-        'swing':    (0xC0, 0x80),
+        'middle':   (0x80, 0xA0), 'down_mid': (0x80, 0xB0),
     }
     uc, ud = _CMD_UD.get(vane_ud, (0xC0, 0x80))
     stat[2] |= uc
@@ -590,8 +590,7 @@ def build_update(changes: dict[str, Any]) -> dict[str, Any]:
     elif vane_ud == 'up_mid': stat_r[3] |= 0x10
     elif vane_ud == 'middle': stat_r[3] |= 0x20
     elif vane_ud == 'down_mid': stat_r[3] |= 0x30
-    elif vane_ud == 'down': stat_r[3] |= 0x40
-    # high / swing → 0 (nothing extra)
+    # high → 0 (nothing extra)
 
     # ── Vane left/right ───────────────────────────────────────────────
     vane_lr = str(changes.get('vane_horizontal', 'auto')).strip().lower()

@@ -2,6 +2,37 @@
 
 Versioning: `MAJOR.MINOR.PATCH`.
 
+## 1.2.0 – 2026-12-05
+
+### Fixed
+- Availability no longer flaps: a device turns `offline` after 3 failed polls
+  in a row. On `SIGTERM` (e.g. `docker stop`) all devices and the bridge are
+  marked `offline`. Discovery entities are available only while bridge and
+  device are both online (`availability_mode: all`).
+- Home Assistant climate showed the last mode while the unit was off: new state
+  field `hvac_mode` (`off` when off) is used as mode state.
+- Home Assistant climate shared one command topic for mode, fan, swing and
+  temperature, so values like `auto`/`high` were ambiguous. New per-attribute
+  topics `ha/climate/<attr>/set`; the shared topic still works.
+- Options that did not exist on the wire: fan `powerful` (= `high`), vertical
+  vane `down` (= `down_mid`) and `swing` (= `auto`) are now write aliases only
+  and no longer offered. Vertical vane decoding follows the reference (auto +
+  4 positions).
+- Error codes: new field `error_code` (`00`, `E<n>`, `M<nn>`); `error` stays
+  numeric.
+- Deregister/unlink now clear all `state/<field>` topics, `firmware`, the
+  per-attribute command topics and the power-consumption and error-code
+  discovery entities.
+- Horizontal vane and 3D auto were reset by every command on indoor units that
+  report byte 12 as a constant (legacy bus). Such units are detected; the last
+  commanded values are reported and re-sent (registry: `vane_horizontal_cmd`,
+  `auto_3d_cmd`, `byte12_legacy`).
+
+### Changed
+- Discovery: Entrust switch removed (duplicate of 3D auto); swing modes are the
+  vertical vane positions; error sensor uses `error_code`.
+- Docker image tag `mqtt4mhi:1.2.0`.
+
 ## 1.1.0 – 2026-12-04
 
 ### Added

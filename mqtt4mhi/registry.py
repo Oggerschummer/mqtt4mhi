@@ -35,6 +35,12 @@ class RegistryDevice:
     wireless_ver: str = ''
     mcu_ver: str = ''
     schema_version: int = 1
+    # Last commanded horizontal vane / 3D auto ('' = unknown, 3D: 'on'/'off'),
+    # and whether the unit reports byte 12 as a constant (legacy bus), in which
+    # case these cannot be read back (since 1.2.0).
+    vane_horizontal_cmd: str = ''
+    auto_3d_cmd: str = ''
+    byte12_legacy: bool = False
 
 
 REGISTRY_SCHEMA_VERSION = 2

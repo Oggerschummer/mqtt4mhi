@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import logging
 import shutil
+import signal
 import threading
 import time
 import uuid as _uuid
@@ -16,6 +17,10 @@ from .registry import REGISTRY_SCHEMA_VERSION, Registry, RegistryDevice, registr
 from .wfrac import (
     ACCOUNT_V1,
     ACCOUNT_V2,
+    FAN_OPTIONS,
+    VANE_HORIZONTAL_OPTIONS,
+    VANE_VERTICAL_ALIASES,
+    VANE_VERTICAL_OPTIONS,
     WRITE_REFUSALS,
     WFRACClient,
     account_mode_for,
@@ -30,10 +35,20 @@ from .wfrac import (
 
 _LOG = logging.getLogger(__name__)
 
+STATE_FIELDS = (
+    'power', 'mode', 'hvac_mode', 'fan', 'target_temperature', 'vane_vertical',
+    'vane_horizontal', '3d_auto', 'entrust', 'error', 'error_code', 'model_nr',
+    'vacant', 'current_temperature', 'outdoor_temperature', 'power_consumption_w',
+    'aircon_id', 'led', 'auto_heating', 'firmware_wireless', 'firmware_mcu',
+    'timezone', 'remote_list', 'num_accounts', 'updated_by', 'ip', 'raw',
+)
+
 
 class DeviceRuntime:
     def __init__(self, config: DeviceConfig, operator_id_global: str, timeout: int,
-                 account_mode: str = '', mac: str = '', account_fallback: bool = False) -> None:
+                 account_mode: str = '', mac: str = '', account_fallback: bool = False,
+                 vane_horizontal_cmd: str = '', auto_3d_cmd: bool | None = None,
+                 byte12_legacy: bool = False) -> None:
         self.config = config
         self.timeout = timeout
         self.operator_id_global = operator_id_global
@@ -48,6 +63,12 @@ class DeviceRuntime:
         # polls right after it).
         self.lock = threading.RLock()
         self.consecutive_failures = 0
+        # Horizontal vane and 3D auto live in byte 12, which units on the
+        # legacy bus report as a constant 1: remember what was commanded.
+        self.vane_horizontal_cmd = vane_horizontal_cmd
+        self.auto_3d_cmd = auto_3d_cmd
+        self.byte12_legacy = byte12_legacy
+        self.byte12_mismatches = 0
         self.refresh_client(operator_id_global, timeout)
 
     def refresh_client(self, operator_id_global: str, timeout: int) -> None:
@@ -125,6 +146,9 @@ class MqttBridge:
             'account_mode': entry.get('account_mode', '') or '',
             'mac': entry.get('mac', '') or entry.get('aircon_id', '') or '',
             'account_fallback': bool(entry.get('account_fallback', False)),
+            'vane_horizontal_cmd': entry.get('vane_horizontal_cmd', '') or '',
+            'auto_3d_cmd': {'on': True, 'off': False}.get(entry.get('auto_3d_cmd', '')),
+            'byte12_legacy': bool(entry.get('byte12_legacy', False)),
         }
 
     def _migrate_registry(self) -> None:
@@ -206,6 +230,10 @@ class MqttBridge:
         self.publish_all_discovery()
         self.maybe_discover()
         try:
+            signal.signal(signal.SIGTERM, lambda *_: self.stop_event.set())
+        except ValueError:
+            pass  # not in the main thread
+        try:
             while not self.stop_event.is_set():
                 for device_id, runtime in list(self.devices.items()):
                     reg = self.registry.get(device_id) or {}
@@ -215,8 +243,19 @@ class MqttBridge:
                 self._maybe_rescan()
                 self.stop_event.wait(self.config.bridge.poll_interval_seconds)
         finally:
-            self.client.loop_stop()
+            _LOG.info('Stopping bridge; marking devices offline')
+            infos = [self.client.publish(self.topic(device_id, 'availability'), 'offline',
+                                         retain=True, qos=self.config.mqtt.qos)
+                     for device_id in list(self.devices)]
+            infos.append(self.client.publish(self.topic('bridge', 'availability'), 'offline',
+                                             retain=True, qos=self.config.mqtt.qos))
+            for info in infos:
+                try:
+                    info.wait_for_publish(timeout=2)
+                except Exception:
+                    pass
             self.client.disconnect()
+            self.client.loop_stop()
 
     # A device unreachable for this many polls in a row triggers an early rescan
     # (e.g. its IP changed via DHCP), at most every _EARLY_RESCAN_MIN_SECONDS.
@@ -391,6 +430,7 @@ class MqttBridge:
         self.client.subscribe(self.topic(device_id, 'set', '+'), qos=self.config.mqtt.qos)
         self.client.subscribe(self.topic(device_id, 'set'), qos=self.config.mqtt.qos)
         self.client.subscribe(self.topic(device_id, 'ha', 'climate', 'set'), qos=self.config.mqtt.qos)
+        self.client.subscribe(self.topic(device_id, 'ha', 'climate', '+', 'set'), qos=self.config.mqtt.qos)
 
     def on_message(self, client, userdata, msg):
         try:
@@ -455,10 +495,10 @@ class MqttBridge:
                     parsed = {'mode': 'fan_only' if low == 'fan' else low}
                 elif low == 'auto':
                     parsed = {'mode': 'auto'}
-                elif low in {'quiet', 'low', 'medium', 'high', 'powerful'}:
+                elif low in set(FAN_OPTIONS[1:]) | {'powerful'}:
                     parsed = {'fan_mode': low}
-                elif low in {'swing'}:
-                    parsed = {'swing_mode': 'swing'}
+                elif low in {'swing'} or low in VANE_VERTICAL_OPTIONS[1:]:
+                    parsed = {'swing_mode': low}
                 elif low in {'on'}:
                     parsed = {'power': True}
                 elif low in {'off'}:
@@ -472,6 +512,14 @@ class MqttBridge:
                     except ValueError:
                         raise
             changes = self._translate_ha_climate(parsed)
+        elif action == 'ha' and len(rel) == 5 and rel[2] == 'climate' and rel[4] == 'set' \
+                and rel[3] in {'mode', 'temperature', 'fan_mode', 'swing_mode'}:
+            # One command topic per attribute: a value like 'high' or 'auto'
+            # is unambiguous here (fan vs. vane vs. mode).
+            value: Any = payload.strip()
+            if rel[3] == 'temperature':
+                value = float(value)
+            changes = self._translate_ha_climate({rel[3]: value})
         elif action == 'set' and len(rel) == 3:
             changes = {rel[2]: payload}
         else:
@@ -658,7 +706,12 @@ class MqttBridge:
         state_keys = [
             'state', 'availability', 'command', 'set',
             'enroll/result', 'ha/climate/set', 'firmware',
+            'ha/climate/mode/set', 'ha/climate/temperature/set',
+            'ha/climate/fan_mode/set', 'ha/climate/swing_mode/set',
         ]
+        runtime = self.devices.get(device_id)
+        fields = set(STATE_FIELDS) | set((runtime.last_state if runtime else {}).keys())
+        state_keys += [f'state/{f}' for f in sorted(fields) if not f.startswith('_')]
         for key in state_keys:
             self.client.publish(self.topic(device_id, key), payload='', retain=True, qos=self.config.mqtt.qos)
         # Registry retained topic
@@ -681,20 +734,25 @@ class MqttBridge:
         self.subscribe_device_topics(device_id)
 
     def clear_discovery(self, device_id: str) -> None:
-        topics = [
-            self.discovery_topic('climate', f'mqtt4mhi_{device_id}_climate'),
-            self.discovery_topic('sensor', f'mqtt4mhi_{device_id}_indoor_temp'),
-            self.discovery_topic('sensor', f'mqtt4mhi_{device_id}_outdoor_temp'),
-            self.discovery_topic('binary_sensor', f'mqtt4mhi_{device_id}_availability'),
-            self.discovery_topic('switch', f'mqtt4mhi_{device_id}_power'),
-            self.discovery_topic('switch', f'mqtt4mhi_{device_id}_3d_auto'),
-            self.discovery_topic('switch', f'mqtt4mhi_{device_id}_entrust'),
-            self.discovery_topic('select', f'mqtt4mhi_{device_id}_fan'),
-            self.discovery_topic('select', f'mqtt4mhi_{device_id}_vane_vertical'),
-            self.discovery_topic('select', f'mqtt4mhi_{device_id}_vane_horizontal'),
+        for component, object_id in self._discovery_ids(device_id):
+            self.client.publish(self.discovery_topic(component, object_id), payload='', retain=True, qos=self.config.mqtt.qos)
+
+    @staticmethod
+    def _discovery_ids(device_id: str) -> list[tuple[str, str]]:
+        return [
+            ('climate', f'mqtt4mhi_{device_id}_climate'),
+            ('sensor', f'mqtt4mhi_{device_id}_indoor_temp'),
+            ('sensor', f'mqtt4mhi_{device_id}_outdoor_temp'),
+            ('sensor', f'mqtt4mhi_{device_id}_power_consumption'),
+            ('sensor', f'mqtt4mhi_{device_id}_error'),
+            ('binary_sensor', f'mqtt4mhi_{device_id}_availability'),
+            ('switch', f'mqtt4mhi_{device_id}_power'),
+            ('switch', f'mqtt4mhi_{device_id}_3d_auto'),
+            ('switch', f'mqtt4mhi_{device_id}_entrust'),
+            ('select', f'mqtt4mhi_{device_id}_fan'),
+            ('select', f'mqtt4mhi_{device_id}_vane_vertical'),
+            ('select', f'mqtt4mhi_{device_id}_vane_horizontal'),
         ]
-        for t in topics:
-            self.client.publish(t, payload='', retain=True, qos=self.config.mqtt.qos)
 
     def publish_registry_state(self) -> None:
         self.client.publish(self.topic('registry', 'state'), json.dumps(self.registry.all()), retain=True, qos=self.config.mqtt.qos)
@@ -716,7 +774,10 @@ class MqttBridge:
             out['fan'] = data['fan_mode']
         if 'swing_mode' in data:
             swing = str(data['swing_mode']).lower()
-            out['vane_vertical'] = 'swing' if swing in {'on', 'swing'} else 'auto'
+            swing = {'on': 'auto', 'swing': 'auto', 'off': 'auto', 'stop': 'auto'}.get(swing, swing)
+            swing = VANE_VERTICAL_ALIASES.get(swing, swing)
+            if swing in VANE_VERTICAL_OPTIONS:
+                out['vane_vertical'] = swing
         return out
 
     def apply_changes(self, runtime: DeviceRuntime, changes: dict[str, Any]) -> None:
@@ -735,7 +796,7 @@ class MqttBridge:
         state = runtime.last_state or {}
         try:
             raw = runtime.client.get_status()
-            fresh_state = normalize_status(raw)
+            fresh_state = self._read_state(runtime, raw)
             if fresh_state:
                 runtime.last_state = fresh_state
                 state = fresh_state
@@ -750,6 +811,7 @@ class MqttBridge:
             if key not in merged and key in state:
                 merged[key] = state[key]
         _LOG.debug('Applying merged state overlay for %s: base=%s changes=%s merged=%s', runtime.config.id, state, changes, merged)
+        self._remember_byte12_command(runtime, merged)
         payload = build_update(merged)
         payload['airconId'] = runtime.config.id
         _LOG.info('Applying state command to %s (ip=%s): %s', runtime.config.id, runtime.config.ip, merged)
@@ -850,7 +912,7 @@ class MqttBridge:
     def _poll_device_locked(self, runtime: DeviceRuntime) -> None:
         try:
             raw = runtime.client.get_status()
-            state = normalize_status(raw)
+            state = self._read_state(runtime, raw)
             mode_before = runtime.account_mode
             if state:
                 self._follow_firmware(runtime, raw, state)
@@ -876,12 +938,69 @@ class MqttBridge:
             runtime.consecutive_failures += 1
             _LOG.warning('Polling failed for %s (%d in a row): %s',
                          runtime.config.id, runtime.consecutive_failures, exc)
-            self.client.publish(self.topic(runtime.config.id, 'availability'), 'offline', retain=True, qos=self.config.mqtt.qos)
+            if runtime.consecutive_failures == self._UNREACHABLE_POLLS:
+                self.client.publish(self.topic(runtime.config.id, 'availability'), 'offline', retain=True, qos=self.config.mqtt.qos)
+
+    @staticmethod
+    def _bool(value: Any) -> bool:
+        if isinstance(value, str):
+            return value.strip().lower() in {'true', '1', 'on', 'yes'}
+        return bool(value)
+
+    def _remember_byte12_command(self, runtime: DeviceRuntime, merged: dict[str, Any]) -> None:
+        lr = str(merged.get('vane_horizontal', 'auto')).strip().lower()
+        lr = lr if lr in VANE_HORIZONTAL_OPTIONS else 'auto'
+        auto_3d = self._bool(merged.get('3d_auto', False))
+        runtime.byte12_mismatches = 0
+        if (lr, auto_3d) != (runtime.vane_horizontal_cmd, runtime.auto_3d_cmd):
+            runtime.vane_horizontal_cmd, runtime.auto_3d_cmd = lr, auto_3d
+            self.registry.patch(runtime.config.id, vane_horizontal_cmd=lr,
+                                auto_3d_cmd='on' if auto_3d else 'off')
+
+    def _read_state(self, runtime: DeviceRuntime, raw: dict[str, Any]) -> dict[str, Any]:
+        """Decode a status answer; fill in byte-12 fields the unit cannot report.
+
+        Units on the legacy bus report byte 12 as a constant 1, so horizontal
+        vane and 3D auto read back as auto/off whatever was set. When the
+        readback disagrees with the last command twice in a row while byte 12
+        is 1, the unit is treated as legacy and the commanded values are
+        reported (and re-sent with the next command) instead. Any other value
+        of byte 12 proves the extended bus and clears the flag.
+        """
+        state = normalize_status(raw)
+        if not state:
+            return state
+        b12 = state.pop('_byte12', None)
+        has_cmd = bool(runtime.vane_horizontal_cmd) and runtime.auto_3d_cmd is not None
+        mismatch = has_cmd and (state.get('vane_horizontal') != runtime.vane_horizontal_cmd
+                                or bool(state.get('3d_auto')) != runtime.auto_3d_cmd)
+        legacy = runtime.byte12_legacy
+        if b12 is not None and b12 != 0x01:
+            runtime.byte12_mismatches = 0
+            legacy = False
+        elif b12 == 0x01 and mismatch:
+            runtime.byte12_mismatches += 1
+            if runtime.byte12_mismatches >= 2:
+                legacy = True
+        elif not mismatch:
+            runtime.byte12_mismatches = 0
+        if legacy != runtime.byte12_legacy:
+            runtime.byte12_legacy = legacy
+            _LOG.info('%s: byte 12 %s; horizontal vane / 3D auto %s', runtime.config.id,
+                      'is constant (legacy bus)' if legacy else 'is reported',
+                      'taken from the last command' if legacy else 'read from the unit')
+            self.registry.patch(runtime.config.id, byte12_legacy=legacy)
+        if runtime.byte12_legacy and has_cmd:
+            state['vane_horizontal'] = runtime.vane_horizontal_cmd
+            state['3d_auto'] = state['entrust'] = runtime.auto_3d_cmd
+        return state
 
     def publish_state(self, runtime: DeviceRuntime, state: dict[str, Any]) -> None:
         device_id = runtime.config.id
-        state = dict(state)
+        state = {k: v for k, v in state.items() if not k.startswith('_')}
         state['ip'] = runtime.config.ip
+        if 'power' in state:
+            state['hvac_mode'] = state.get('mode', 'auto') if state['power'] else 'off'
         self.client.publish(self.topic(device_id, 'state'), json.dumps(state), retain=True, qos=self.config.mqtt.qos)
         for key, value in state.items():
             if key == 'raw' and not self.config.bridge.publish_raw_attributes:
@@ -906,19 +1025,25 @@ class MqttBridge:
             'configuration_url': f'http://{d.ip}:{d.port}',
             'suggested_area': d.area,
         }
+        # Available only while both the bridge and the device are online.
+        availability = {
+            'availability': [{'topic': self.topic('bridge', 'availability')},
+                             {'topic': f'{base}/availability'}],
+            'availability_mode': 'all',
+        }
         climate = {
             'name': d.name,
             'uniq_id': f'mqtt4mhi_{d.id}_climate',
             'dev': device_info,
-            'avty_t': f'{base}/availability',
-            'mode_cmd_t': f'{base}/ha/climate/set',
-            'mode_stat_t': f'{base}/state/mode',
-            'temp_cmd_t': f'{base}/ha/climate/set',
+            **availability,
+            'mode_cmd_t': f'{base}/ha/climate/mode/set',
+            'mode_stat_t': f'{base}/state/hvac_mode',
+            'temp_cmd_t': f'{base}/ha/climate/temperature/set',
             'temp_stat_t': f'{base}/state/target_temperature',
             'curr_temp_t': f'{base}/state/current_temperature',
-            'fan_mode_cmd_t': f'{base}/ha/climate/set',
+            'fan_mode_cmd_t': f'{base}/ha/climate/fan_mode/set',
             'fan_mode_stat_t': f'{base}/state/fan',
-            'swing_mode_cmd_t': f'{base}/ha/climate/set',
+            'swing_mode_cmd_t': f'{base}/ha/climate/swing_mode/set',
             'swing_mode_stat_t': f'{base}/state/vane_vertical',
             'json_attr_t': f'{base}/state',
             'temp_unit': 'C',
@@ -926,26 +1051,30 @@ class MqttBridge:
             'max_temp': 30,
             'temp_step': 0.5,
             'modes': ['off', 'auto', 'heat', 'cool', 'dry', 'fan_only'],
-            'fan_modes': ['auto', 'quiet', 'low', 'medium', 'high', 'powerful'],
-            'swing_modes': ['auto', 'swing'],
+            'fan_modes': list(FAN_OPTIONS),
+            'swing_modes': list(VANE_VERTICAL_OPTIONS),
         }
         self._pub_discovery('climate', f'mqtt4mhi_{d.id}_climate', climate)
         entities = [
             ('sensor', f'mqtt4mhi_{d.id}_indoor_temp', {'name': 'Indoor Temperature', 'state_topic': f'{base}/state/current_temperature', 'device_class': 'temperature', 'unit_of_measurement': '°C'}),
             ('sensor', f'mqtt4mhi_{d.id}_outdoor_temp', {'name': 'Outdoor Temperature', 'state_topic': f'{base}/state/outdoor_temperature', 'device_class': 'temperature', 'unit_of_measurement': '°C'}),
             ('sensor', f'mqtt4mhi_{d.id}_power_consumption', {'name': 'Power Consumption', 'state_topic': f'{base}/state/power_consumption_w', 'device_class': 'power', 'unit_of_measurement': 'W'}),
-            ('sensor', f'mqtt4mhi_{d.id}_error', {'name': 'Error Code', 'state_topic': f'{base}/state/error', 'icon': 'mdi:alert-circle-outline'}),
+            ('sensor', f'mqtt4mhi_{d.id}_error', {'name': 'Error Code', 'state_topic': f'{base}/state/error_code', 'icon': 'mdi:alert-circle-outline'}),
             ('binary_sensor', f'mqtt4mhi_{d.id}_availability', {'name': 'Availability', 'state_topic': f'{base}/availability', 'payload_on': 'online', 'payload_off': 'offline'}),
             ('switch', f'mqtt4mhi_{d.id}_power', {'name': 'Power', 'state_topic': f'{base}/state/power', 'command_topic': f'{base}/set/power', 'payload_on': 'true', 'payload_off': 'false', 'state_on': 'True', 'state_off': 'False'}),
             ('switch', f'mqtt4mhi_{d.id}_3d_auto', {'name': '3D Auto', 'state_topic': f'{base}/state/3d_auto', 'command_topic': f'{base}/set/3d_auto', 'payload_on': 'true', 'payload_off': 'false', 'state_on': 'True', 'state_off': 'False'}),
-            ('switch', f'mqtt4mhi_{d.id}_entrust', {'name': 'Entrust', 'state_topic': f'{base}/state/entrust', 'command_topic': f'{base}/set/entrust', 'payload_on': 'true', 'payload_off': 'false', 'state_on': 'True', 'state_off': 'False'}),
-            ('select', f'mqtt4mhi_{d.id}_fan', {'name': 'Fan', 'state_topic': f'{base}/state/fan', 'command_topic': f'{base}/set/fan', 'options': ['auto', 'quiet', 'low', 'medium', 'high', 'powerful']}),
-            ('select', f'mqtt4mhi_{d.id}_vane_vertical', {'name': 'Vertical Vane', 'state_topic': f'{base}/state/vane_vertical', 'command_topic': f'{base}/set/vane_vertical', 'options': ['auto', 'high', 'up_mid', 'middle', 'down_mid', 'down', 'swing']}),
-            ('select', f'mqtt4mhi_{d.id}_vane_horizontal', {'name': 'Horizontal Vane', 'state_topic': f'{base}/state/vane_horizontal', 'command_topic': f'{base}/set/vane_horizontal', 'options': ['auto', 'left', 'left_mid', 'center', 'right_mid', 'right', 'wide', 'spot']}),
+            ('select', f'mqtt4mhi_{d.id}_fan', {'name': 'Fan', 'state_topic': f'{base}/state/fan', 'command_topic': f'{base}/set/fan', 'options': list(FAN_OPTIONS)}),
+            ('select', f'mqtt4mhi_{d.id}_vane_vertical', {'name': 'Vertical Vane', 'state_topic': f'{base}/state/vane_vertical', 'command_topic': f'{base}/set/vane_vertical', 'options': list(VANE_VERTICAL_OPTIONS)}),
+            ('select', f'mqtt4mhi_{d.id}_vane_horizontal', {'name': 'Horizontal Vane', 'state_topic': f'{base}/state/vane_horizontal', 'command_topic': f'{base}/set/vane_horizontal', 'options': list(VANE_HORIZONTAL_OPTIONS)}),
         ]
         for component, object_id, payload in entities:
-            payload.update({'uniq_id': object_id, 'dev': device_info, 'avty_t': f'{base}/availability'})
+            payload.update({'uniq_id': object_id, 'dev': device_info})
+            if not object_id.endswith('_availability'):
+                payload.update(availability)
             self._pub_discovery(component, object_id, payload)
+        # Entrust duplicated 3D auto; remove a previously published entity.
+        self.client.publish(self.discovery_topic('switch', f'mqtt4mhi_{d.id}_entrust'), payload='',
+                            retain=True, qos=self.config.mqtt.qos)
 
     def _pub_discovery(self, component: str, object_id: str, payload: dict[str, Any]) -> None:
         self.client.publish(self.discovery_topic(component, object_id), json.dumps(payload), retain=self.config.mqtt.retain_discovery, qos=self.config.mqtt.qos)
