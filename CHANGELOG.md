@@ -2,6 +2,56 @@
 
 Versioning: `MAJOR.MINOR.PATCH`.
 
+## 2.0.0 – 2026-12-05
+
+Breaking: new MQTT interface and discovery. See README, *Upgrading from 1.x to 2.0*.
+
+### MQTT interface
+- One retained JSON document per device on `<id>/state`, published only when
+  it changes; the per-field `state/<field>` topics are gone.
+- Diagnostics (firmware, account mode, IP, MAC, remote list, …) on
+  `<id>/info`; `<id>/firmware` is gone.
+- Commands on `<id>/set` (JSON) and `<id>/set/<field>`, validated before
+  sending; new writable field `hvac_mode`. Topics `command` and
+  `ha/climate/...` are gone, as are the write aliases `powerful`, `down`,
+  `swing` and `entrust`.
+- Bridge management on `bridge/request/<action>` with answers on
+  `bridge/response/<action>`; replaces `<id>/adopt|unlink|relink|deregister|enroll`,
+  `discovery/scan`, `discovery/reannounce`, `registry/get` and `enroll/result`.
+- `bridge/info` (version, settings, last scan) and `bridge/devices` replace
+  `registry/state` and `registry/<id>/config`.
+- Renamed fields: `3d_auto` → `auto_3d`, `power_consumption_w` →
+  `energy_run_kwh` (it is the energy of the current run in kWh, not power).
+  New `energy_total_kwh`: lifetime total accumulated by the bridge and kept
+  in the registry. Removed: `entrust`, numeric `error`.
+- `<id>/availability` is published on change only.
+- Optional debug topic `<id>/raw` (`BRIDGE_PUBLISH_RAW`): full device answer,
+  state blob as hex with state block and value segments, last command bytes.
+- Retained 1.x topics are removed once on the first start.
+
+### Home Assistant discovery
+- Device-based discovery (one message per device) by default;
+  `MQTT_DISCOVERY_MODE=component` for one message per entity, `off` to
+  disable (removes published messages).
+- All entities read `<id>/state` / `<id>/info` through value templates;
+  origin, `via_device`, MAC connection and firmware versions in the device
+  block; diagnostic entity category for error code, firmware, connectivity.
+- Entities: climate, power, 3D auto, horizontal vane, indoor/outdoor
+  temperature, energy current run and total (kWh, `total_increasing`),
+  error code, firmware, connectivity. Fan and vertical-vane selects are
+  covered by the climate entity.
+- The bridge is its own device with connectivity, version and a scan button.
+- Discovery is republished when Home Assistant sends `online` on
+  `homeassistant/status`.
+
+### Other
+- Commands and bridge requests run off the MQTT network thread.
+- Decoded state is logged at DEBUG instead of INFO.
+- Config: removed `MQTT_RETAIN_DISCOVERY` (always retained) and
+  `DISCOVERY_PROBE_OPERATOR_IDS` (unused); `bridge.publish_raw` replaces
+  `publish_raw_attributes`; `config.example.yaml` matches the loader again.
+- Docker image tag `mqtt4mhi:2.0.0`.
+
 ## 1.2.0 – 2026-12-05
 
 ### Fixed

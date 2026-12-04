@@ -1,7 +1,7 @@
 """Configuration loader for mqtt4mhi.
 
 Priority (highest → lowest):
-  1. Environment variables  (MQTT4MHI_*)
+  1. Environment variables  (names below)
   2. Config file            (--config path, default config.yaml)
   3. Built-in defaults
 
@@ -15,11 +15,13 @@ MQTT_CLIENT_ID               MQTT client ID                   (default: mqtt4mhi
 MQTT_TOPIC_PREFIX            Base topic prefix                (default: mqtt4mhi)
 MQTT_DISCOVERY_PREFIX        HA discovery prefix              (default: homeassistant)
 MQTT_QOS                     QoS level 0/1/2                  (default: 1)
+MQTT_DISCOVERY_MODE          device / component / off         (default: device)
 
 BRIDGE_OPERATOR_ID           WF-RAC operator UUID             (auto-generated if blank)
 BRIDGE_POLL_INTERVAL         Poll interval in seconds         (default: 30)
 BRIDGE_COMMAND_TIMEOUT       Command timeout in seconds       (default: 10)
 BRIDGE_PERSISTENCE_FILE      Path to registry file            (default: /data/registry.yaml)
+BRIDGE_PUBLISH_RAW           true/false: <id>/raw debug topic (default: false)
 
 DISCOVERY_ENABLED            true/false                       (default: true)
 DISCOVERY_AUTO_ADOPT         true/false                       (default: true)
@@ -74,6 +76,15 @@ def _list_int(val: Any, default: list[int]) -> list[int]:
     return [int(x) for x in items]
 
 
+def _discovery_mode(val: Any) -> str:
+    if val is False:  # YAML reads a bare `off` as false
+        return 'off'
+    mode = str(val or 'device').strip().lower()
+    if mode not in {'device', 'component', 'off'}:
+        raise ValueError(f'MQTT_DISCOVERY_MODE must be device, component or off, not {val!r}')
+    return mode
+
+
 # ── dataclasses ───────────────────────────────────────────────────────────
 
 @dataclass
@@ -86,7 +97,9 @@ class MqttConfig:
     topic_prefix: str = 'mqtt4mhi'
     discovery_prefix: str = 'homeassistant'
     qos: int = 1
-    retain_discovery: bool = True
+    # Home Assistant discovery: one message per device ('device'), one per
+    # entity ('component') or none ('off').
+    discovery_mode: str = 'device'
 
 
 @dataclass
@@ -97,14 +110,13 @@ class DiscoveryConfig:
     scan_ports: list[int] = field(default_factory=lambda: [51443])
     connect_timeout_seconds: float = 1.5
     rescan_interval_minutes: int = 30
-    probe_operator_ids: list[str] = field(default_factory=lambda: ['mqtt4mhi'])
 
 
 @dataclass
 class BridgeConfig:
     poll_interval_seconds: int = 30
     command_timeout_seconds: int = 10
-    publish_raw_attributes: bool = True
+    publish_raw: bool = False
     operator_id: str = ''
     persistence_file: str = '/data/registry.yaml'
     auto_discovery: DiscoveryConfig = field(default_factory=DiscoveryConfig)
@@ -183,7 +195,7 @@ def load_config(path: str | Path | None = None) -> AppConfig:
         topic_prefix=str(_env('MQTT_TOPIC_PREFIX') or mqtt_raw.get('topic_prefix') or 'mqtt4mhi').strip('/'),
         discovery_prefix=str(_env('MQTT_DISCOVERY_PREFIX') or mqtt_raw.get('discovery_prefix') or 'homeassistant').strip('/'),
         qos=_int(_env('MQTT_QOS') or mqtt_raw.get('qos'), 1),
-        retain_discovery=_bool(_env('MQTT_RETAIN_DISCOVERY') if _env('MQTT_RETAIN_DISCOVERY') else mqtt_raw.get('retain_discovery', True)),
+        discovery_mode=_discovery_mode(_env('MQTT_DISCOVERY_MODE') or mqtt_raw.get('discovery_mode')),
     )
 
     # ── Discovery ─────────────────────────────────────────────────────────
@@ -204,17 +216,13 @@ def load_config(path: str | Path | None = None) -> AppConfig:
         rescan_interval_minutes=_int(
             _env('DISCOVERY_RESCAN_INTERVAL') or discovery_raw.get('rescan_interval_minutes'), 30
         ),
-        probe_operator_ids=_list_str(
-            _env('DISCOVERY_PROBE_OPERATOR_IDS') or discovery_raw.get('probe_operator_ids'),
-            ['mqtt4mhi']
-        ),
     )
 
     # ── Bridge ────────────────────────────────────────────────────────────
     bridge = BridgeConfig(
         poll_interval_seconds=_int(_env('BRIDGE_POLL_INTERVAL') or bridge_raw.get('poll_interval_seconds'), 30),
         command_timeout_seconds=_int(_env('BRIDGE_COMMAND_TIMEOUT') or bridge_raw.get('command_timeout_seconds'), 10),
-        publish_raw_attributes=_bool(_env('BRIDGE_PUBLISH_RAW') if _env('BRIDGE_PUBLISH_RAW') else bridge_raw.get('publish_raw_attributes', False)),
+        publish_raw=_bool(_env('BRIDGE_PUBLISH_RAW') if _env('BRIDGE_PUBLISH_RAW') else bridge_raw.get('publish_raw', False)),
         operator_id=operator_id,
         persistence_file=persistence_file,
         auto_discovery=discovery,
