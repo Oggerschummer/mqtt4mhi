@@ -24,6 +24,24 @@ Versioning: `MAJOR.MINOR.PATCH`.
   when the bridge's own ID is missing there.
 - Docker image tag `mqtt4mhi:1.1.0`.
 
+### Fixed
+- Polling failed with an `IndexError` (device reported offline) whenever the
+  outdoor temperature was below 9.7 °C or the indoor temperature below 17.2 °C:
+  the raw temperature byte is now used directly as table index.
+- Indoor/outdoor temperature and the electric value are read from the tagged
+  4-byte blocks of the value segment instead of fixed positions.
+- Commands from MQTT and the poll loop no longer reach a device concurrently
+  (per-device lock, per-client request lock).
+- Discovery rescans periodically and early when a device stays unreachable; a
+  device's new IP address is applied to the running bridge.
+- A rescan no longer overwrites name, area, model or `operator_id` of a known
+  device, and no longer merges a different unit found at a known IP.
+- 3D auto is encoded as in the reference implementation (command byte 12
+  `0x0C`/`0x08`, receive `0x04`); `entrust` is now an alias of `3d_auto`.
+- Setpoints are rounded to 0.5 °C and clamped to 18–30 °C.
+- HTTP sessions are closed after each request.
+- `null` firmware sections in the device answer no longer break decoding.
+
 ### Migration
 - Automatic on first start: registry backup `registry.yaml.bak-1.0.0`,
   `operator_id` reset to the bridge's own ID, account format determined on the

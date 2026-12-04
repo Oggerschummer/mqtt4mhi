@@ -33,7 +33,7 @@ app.py
       └── mqtt4mhi.wfrac         # HTTPS client and WF-RAC protocol codec
 ```
 
-At startup, the bridge restores known adopted devices from the YAML registry and begins polling them immediately. Discovery continues in the background to find devices that were not yet known or were temporarily unavailable during an earlier run.
+At startup, the bridge restores known adopted devices from the YAML registry and begins polling them immediately. Discovery rescans every `DISCOVERY_RESCAN_INTERVAL` minutes, and earlier (at most every 5 minutes) when an adopted device has been unreachable for 3 polls in a row. A known device found at a new IP address (e.g. after a DHCP change) is switched to it while running; its name, area and account data stay as registered.
 
 ---
 
@@ -276,11 +276,11 @@ All topics are rooted at `MQTT_TOPIC_PREFIX`, which defaults to `mqtt4mhi`.
 | `power` | bool | `true`, `false` |
 | `mode` | string | `auto`, `heat`, `cool`, `dry`, `fan_only` |
 | `fan` | string | `auto`, `quiet`, `low`, `medium`, `high`, `powerful` |
-| `target_temperature` | float | Typically `18.0` to `30.0` in `0.5` steps |
+| `target_temperature` | float | `18.0` to `30.0`; rounded to `0.5` steps and clamped to that range |
 | `vane_vertical` | string | `auto`, `high`, `up_mid`, `middle`, `down_mid`, `down`, `swing` |
 | `vane_horizontal` | string | `auto`, `left`, `left_mid`, `center`, `right_mid`, `right`, `wide`, `spot` |
 | `3d_auto` | bool | `true`, `false` |
-| `entrust` | bool | `true`, `false` |
+| `entrust` | bool | Alias of `3d_auto` (deprecated) |
 
 ---
 
@@ -411,7 +411,7 @@ If that fails, check network reachability, configured subnets, and Docker host n
 
 ### Registry contains fewer devices than expected
 
-Known devices are restored from the YAML registry file, while background discovery continues to search for additional devices. If a device was temporarily unavailable earlier, it can be discovered and added during a later scan.
+Known devices are restored from the YAML registry file, while periodic rescans search for additional devices. If a device was temporarily unavailable earlier, it can be discovered and added during a later scan.
 
 ### MQTT commands do not take effect
 
