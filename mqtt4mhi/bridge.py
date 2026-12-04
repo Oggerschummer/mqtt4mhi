@@ -43,6 +43,11 @@ class DeviceRuntime:
         self.account_mode = account_mode
         self.mac = mac
         self.account_fallback = account_fallback
+        # Serialises poll, command and re-configuration of this device across
+        # the MQTT callback thread and the poll loop (re-entrant: a command
+        # polls right after it).
+        self.lock = threading.RLock()
+        self.consecutive_failures = 0
         self.refresh_client(operator_id_global, timeout)
 
     def refresh_client(self, operator_id_global: str, timeout: int) -> None:
@@ -84,6 +89,7 @@ class MqttBridge:
 
         self.stop_event = threading.Event()
         self.last_discovery_scan = 0.0
+        self._discovery_lock = threading.Lock()
 
         self.client = mqtt.Client(
             mqtt.CallbackAPIVersion.VERSION2,
@@ -206,10 +212,33 @@ class MqttBridge:
                     if not reg.get('adopted') or reg.get('unlinked'):
                         continue
                     self.poll_device(runtime)
+                self._maybe_rescan()
                 self.stop_event.wait(self.config.bridge.poll_interval_seconds)
         finally:
             self.client.loop_stop()
             self.client.disconnect()
+
+    # A device unreachable for this many polls in a row triggers an early rescan
+    # (e.g. its IP changed via DHCP), at most every _EARLY_RESCAN_MIN_SECONDS.
+    _UNREACHABLE_POLLS = 3
+    _EARLY_RESCAN_MIN_SECONDS = 300
+
+    def _maybe_rescan(self) -> None:
+        """Rescan periodically, and early when an adopted device stays unreachable."""
+        cfg = self.config.bridge.auto_discovery
+        if not cfg.enabled:
+            return
+        elapsed = time.time() - self.last_discovery_scan
+        lost = [rt.config.id for rt in list(self.devices.values())
+                if rt.consecutive_failures >= self._UNREACHABLE_POLLS]
+        if elapsed >= cfg.rescan_interval_minutes * 60:
+            _LOG.debug('Periodic discovery rescan')
+        elif lost and elapsed >= self._EARLY_RESCAN_MIN_SECONDS:
+            _LOG.info('Device(s) %s unreachable for %d polls; rescanning for new IPs',
+                      lost, self._UNREACHABLE_POLLS)
+        else:
+            return
+        self.maybe_discover(force=True)
 
     def _find_registry_by_aircon_id(self, aircon_id: str):
         """Return the first registry entry whose id, device_id, or aircon_id matches."""
@@ -246,7 +275,46 @@ class MqttBridge:
         now = time.time()
         if not force and now - self.last_discovery_scan < cfg.rescan_interval_minutes * 60:
             return
-        self.last_discovery_scan = now
+        if not self._discovery_lock.acquire(blocking=False):
+            _LOG.info('Discovery scan already running; skipping')
+            return
+        try:
+            self._run_discovery(cfg)
+        finally:
+            self._discovery_lock.release()
+
+    def _match_known(self, item: dict[str, Any]) -> dict[str, Any]:
+        """Registry entry a scan result belongs to, or {}.
+
+        By id, then by airconId, then by IP - the IP only when it cannot be a
+        different unit (no airconId on one side, or the same one).
+        """
+        aircon_id = item.get('device_id') or ''
+        known = self.registry.get(item['id']) or self._find_registry_by_aircon_id(aircon_id)
+        if known:
+            return known
+        by_ip = self._find_registry_by_ip(item.get('ip', ''), item.get('port'))
+        if by_ip and (not aircon_id or not by_ip.get('aircon_id') or by_ip.get('aircon_id') == aircon_id):
+            return by_ip
+        return {}
+
+    def _apply_new_address(self, device_id: str, ip: str, port: int) -> None:
+        runtime = self.devices.get(device_id)
+        if not runtime or (runtime.config.ip == ip and int(runtime.config.port) == int(port)):
+            return
+        _LOG.info('Device %s moved from %s:%s to %s:%s', device_id,
+                  runtime.config.ip, runtime.config.port, ip, port)
+        with runtime.lock:
+            runtime.config.ip = ip
+            runtime.config.port = int(port)
+            runtime.refresh_client(self._operator_id, self.config.bridge.command_timeout_seconds)
+            runtime.consecutive_failures = 0
+        reg = self.registry.get(device_id) or {}
+        if reg.get('adopted') and not reg.get('unlinked'):
+            self.publish_discovery(runtime)
+
+    def _run_discovery(self, cfg) -> None:
+        self.last_discovery_scan = time.time()
         _LOG.debug('Running discovery scan on subnets=%s', cfg.scan_subnets)
         found = DeviceDiscovery(cfg, self.config.bridge.command_timeout_seconds).scan()
         _LOG.info('Discovery finished; found %s host(s)', len(found))
@@ -254,8 +322,7 @@ class MqttBridge:
         for item in found:
             candidate_id = item['id']
             aircon_id = item.get('device_id') or ''
-            current = self.registry.get(candidate_id) or {}
-            known = current or self._find_registry_by_aircon_id(aircon_id) or self._find_registry_by_ip(item.get('ip', ''), item.get('port')) or {}
+            known = self._match_known(item)
             known_id = known.get('id') if known else candidate_id
 
             if known:
@@ -273,16 +340,23 @@ class MqttBridge:
                     aircon_id or '<none>',
                 )
 
-            merged = {
-                **known,
-                **item,
-                'id': known_id,
-                'device_id': aircon_id or known.get('device_id', ''),
-                'aircon_id': aircon_id or known.get('aircon_id', ''),
-                'adopted': known.get('adopted', False),
-                'unlinked': known.get('unlinked', False),
-            }
+            if known:
+                # Only address and identity come from the scan; name, model,
+                # area, operator_id and account data stay as registered.
+                merged = {
+                    **known,
+                    'id': known_id,
+                    'ip': item.get('ip') or known.get('ip', ''),
+                    'port': int(item.get('port') or known.get('port', 51443)),
+                    'device_id': aircon_id or known.get('device_id', ''),
+                    'aircon_id': aircon_id or known.get('aircon_id', ''),
+                    'discovered': True,
+                }
+            else:
+                merged = {**item, 'device_id': aircon_id, 'aircon_id': aircon_id, 'schema_version': 2}
             self.registry.upsert(registry_device_from_dict(merged))
+            if known:
+                self._apply_new_address(known_id, merged['ip'], merged['port'])
 
             if known and candidate_id != known_id:
                 self.registry.delete(candidate_id)
@@ -567,10 +641,12 @@ class MqttBridge:
                 )
         else:
             _LOG.warning('deregister: no IP for %s — skipping physical deregistration', device_id)
-        # Step 2: wipe all retained MQTT topics
+        # Step 2/3: stop polling, wipe retained MQTT topics, remove from state.
+        runtime = self.devices.pop(device_id, None)
+        if runtime:
+            with runtime.lock:  # wait for an in-flight poll/command
+                pass
         self._purge_mqtt(device_id)
-        # Step 3: remove from bridge state
-        self.devices.pop(device_id, None)
         self.registry.delete(device_id)
         self.publish_registry_state()
         _LOG.info('=== Deregister complete: device=%s ===', device_id)
@@ -644,6 +720,15 @@ class MqttBridge:
         return out
 
     def apply_changes(self, runtime: DeviceRuntime, changes: dict[str, Any]) -> None:
+        changes = dict(changes)
+        if 'entrust' in changes:
+            # 'entrust' is an alias of '3d_auto' (same bits on the wire).
+            value = changes.pop('entrust')
+            changes.setdefault('3d_auto', value)
+        with runtime.lock:
+            self._apply_changes_locked(runtime, changes)
+
+    def _apply_changes_locked(self, runtime: DeviceRuntime, changes: dict[str, Any]) -> None:
         # Always refresh from the physical device immediately before building an
         # outbound command. This avoids stale-state side effects when the unit
         # is also controlled by IR remotes or other controllers.
@@ -661,7 +746,7 @@ class MqttBridge:
             _LOG.warning('Live state refresh before update failed for %s: %s; falling back to cached state', runtime.config.id, exc)
 
         merged = dict(changes)
-        for key in ('power', 'mode', 'fan', 'vane_vertical', 'vane_horizontal', 'target_temperature', '3d_auto', 'entrust'):
+        for key in ('power', 'mode', 'fan', 'vane_vertical', 'vane_horizontal', 'target_temperature', '3d_auto'):
             if key not in merged and key in state:
                 merged[key] = state[key]
         _LOG.debug('Applying merged state overlay for %s: base=%s changes=%s merged=%s', runtime.config.id, state, changes, merged)
@@ -757,6 +842,12 @@ class MqttBridge:
                             retain=True, qos=self.config.mqtt.qos)
 
     def poll_device(self, runtime: DeviceRuntime) -> None:
+        with runtime.lock:
+            if not any(rt is runtime for rt in list(self.devices.values())):
+                return  # deregistered or replaced meanwhile
+            self._poll_device_locked(runtime)
+
+    def _poll_device_locked(self, runtime: DeviceRuntime) -> None:
         try:
             raw = runtime.client.get_status()
             state = normalize_status(raw)
@@ -779,9 +870,12 @@ class MqttBridge:
                     self.publish_registry_state()
             runtime.last_state = state
             self.publish_state(runtime, state)
+            runtime.consecutive_failures = 0
             self.client.publish(self.topic(runtime.config.id, 'availability'), 'online', retain=True, qos=self.config.mqtt.qos)
         except Exception as exc:
-            _LOG.warning('Polling failed for %s: %s', runtime.config.id, exc)
+            runtime.consecutive_failures += 1
+            _LOG.warning('Polling failed for %s (%d in a row): %s',
+                         runtime.config.id, runtime.consecutive_failures, exc)
             self.client.publish(self.topic(runtime.config.id, 'availability'), 'offline', retain=True, qos=self.config.mqtt.qos)
 
     def publish_state(self, runtime: DeviceRuntime, state: dict[str, Any]) -> None:

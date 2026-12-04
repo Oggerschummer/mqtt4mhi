@@ -32,15 +32,17 @@ airconStat byte layout (after b64 decode, offset = arr[18]*4 + 21):
   c[11] vane LR position (bits0-4)
   c[12] vane LR enable (bits0-1), 3D auto (bits2-3)
 
-Value segment (c+19 to end-2):
-  [2]  indoor  temp index → _INDOOR_TEMP
-  [6]  outdoor temp index → _OUTDOOR_TEMP
-  [10],[11] power consumption * 0.25 W
+Value segment (c+19 to end-2): 4-byte blocks [tag, marker, b2, b3]
+  80 20 xx --  indoor  temp, xx (unsigned) indexes _INDOOR_TEMP
+  80 10 xx --  outdoor temp, xx (unsigned) indexes _OUTDOOR_TEMP
+  94 10 lo hi  electric value, (hi << 8 | lo) * 0.25
+  Order and number of blocks vary by unit; other tags are ignored.
 """
 from __future__ import annotations
 
 import base64
 import logging
+import threading
 import time
 from typing import Any
 
@@ -67,6 +69,9 @@ WRITE_REFUSALS = frozenset({2, 20})
 # Firmware rule as applied by the official app (per unit, from the versions in
 # the getAirconStat answer).
 _ZT_MODEL_NR = 3
+# Setpoint range accepted for commands (matches the published discovery range).
+SETPOINT_MIN = 18.0
+SETPOINT_MAX = 30.0
 _ZT_WIRELESS_V2_MIN = 40
 _MCU_V2_RANGES = ((140, 199), (220, 299))
 
@@ -139,12 +144,6 @@ def _crc16_ccitt(data: list[int]) -> int:
     return crc & 0xFFFF
 
 
-def _temp_idx(byte_val: int) -> int:
-    if byte_val > 127:
-        return 256 + (byte_val - 256)
-    return 256 + byte_val
-
-
 # ── WFRACClient ───────────────────────────────────────────────────────────────
 
 class WFRACClient:
@@ -159,6 +158,9 @@ class WFRACClient:
         self.mac = mac or ''
         self._method: str | None = None
         self._next_request_at: float = 0.0
+        # The module handles one request at a time; serialise this client's
+        # requests across threads (MQTT callback thread and poll loop).
+        self._lock = threading.Lock()
 
     def _effective_mode(self, account_mode: str | None = None) -> str:
         """The format that can really be sent: V2 needs the MAC to put in it."""
@@ -182,16 +184,23 @@ class WFRACClient:
             body['opemode'] = 0
         if contents is not None:
             body['contents'] = contents
-        now = time.time()
-        wait = self._next_request_at - now
+        with self._lock:
+            return self._send(command, body)
+
+    def _send(self, command: str, body: dict[str, Any]) -> dict[str, Any]:
+        wait = self._next_request_at - time.time()
         if wait > 0:
             _LOG.debug('Rate-limiting: sleeping %.2fs before %s', wait, command)
             time.sleep(wait)
+        with requests.Session() as session:
+            session.headers.update({'Connection': 'close'})
+            try:
+                return self._send_via(session, command, body)
+            finally:
+                self._next_request_at = max(self._next_request_at, time.time() + 1.0)
 
-        last_exc = None
-        session = requests.Session()
-        session.headers.update({'Connection': 'close'})
-
+    def _send_via(self, session: Any, command: str, body: dict[str, Any]) -> dict[str, Any]:
+        last_exc: Exception | None = None
         for protocol in self._protocol_order():
             url = f'{protocol}://{self.ip}:{self.port}/beaver/command/{command}'
             _LOG.debug('POST %s  body=%s', url, body)
@@ -206,7 +215,6 @@ class WFRACClient:
                 if result.get('result', 0) != 0:
                     _LOG.warning('Device non-zero result for %s: code=%s',
                                  command, result.get('result'))
-                self._next_request_at = time.time() + 1.0
                 return result
             except requests.exceptions.ConnectionError as exc:
                 _LOG.warning('%s connection error for %s: %s', protocol.upper(), command, exc)
@@ -220,7 +228,7 @@ class WFRACClient:
                 _LOG.warning('%s failed for %s: %s (%s)', protocol.upper(), command, exc, type(exc).__name__)
                 last_exc = exc
                 continue
-        raise last_exc
+        raise last_exc if last_exc else RuntimeError(f'no protocol tried for {command}')
 
     def _protocol_order(self) -> list[str]:
         if self._method:
@@ -441,14 +449,11 @@ def _parse_aircon_stat(aircon_stat_b64: str) -> dict[str, Any]:
     model   = c[0] & 0x7F if c else 0
     vacant  = bool(c[10] & 0x01) if len(c) > 10 else False
 
-    indoor = outdoor = power_w = None
-    if len(value_seg) >= 8:
-        indoor  = _INDOOR_TEMP[_temp_idx(value_seg[2])]
-        outdoor = _OUTDOOR_TEMP[_temp_idx(value_seg[6])]
-    if len(value_seg) >= 12:
-        power_w = round(((value_seg[11] << 8) + value_seg[10]) * 0.25, 2)
+    indoor, outdoor, power_w = _parse_value_segment(value_seg)
 
-    entrust = bool((c[12] & 0x08) == 0x08) if len(c) > 12 else False
+    # 3D auto ("Entrust" in the reference library): bits 2-3 of byte 12 read 01.
+    # Units on the legacy bus report byte 12 as a constant 1, i.e. always off.
+    entrust = auto_3d
     result = {
         'power':               running,
         'mode':                mode,
@@ -475,6 +480,20 @@ def _parse_aircon_stat(aircon_stat_b64: str) -> dict[str, Any]:
     return result
 
 
+def _parse_value_segment(vals: list[int]) -> tuple[float | None, float | None, float | None]:
+    """Indoor / outdoor temperature and electric value from the tagged 4-byte blocks."""
+    indoor = outdoor = electric = None
+    for i in range(0, len(vals) - 3, 4):
+        tag, marker, b2, b3 = vals[i], vals[i + 1], vals[i + 2] & 0xFF, vals[i + 3] & 0xFF
+        if tag == 0x80 and marker == 0x10:
+            outdoor = _OUTDOOR_TEMP[b2]
+        elif tag == 0x80 and marker == 0x20:
+            indoor = _INDOOR_TEMP[b2]
+        elif tag == 0x94 and marker == 0x10:
+            electric = round(((b3 << 8) + b2) * 0.25, 2)
+    return indoor, outdoor, electric
+
+
 def normalize_status(raw: dict[str, Any]) -> dict[str, Any]:
     contents     = raw.get('contents', raw)
     aircon_stat  = contents.get('airconStat')
@@ -484,8 +503,8 @@ def normalize_status(raw: dict[str, Any]) -> dict[str, Any]:
     state['aircon_id']         = contents.get('airconId', '')
     state['led']               = bool(contents.get('ledStat', 0))
     state['auto_heating']      = bool(contents.get('autoHeating', 0))
-    state['firmware_wireless'] = contents.get('wireless', {}).get('firmVer')
-    state['firmware_mcu']      = contents.get('mcu', {}).get('firmVer')
+    state['firmware_wireless'] = _section_ver(contents.get('wireless')) or None
+    state['firmware_mcu']      = _section_ver(contents.get('mcu')) or None
     state['timezone']          = contents.get('timezone')
     state['remote_list']       = contents.get('remoteList', [])
     state['num_accounts']      = contents.get('numOfAccount', 0)
@@ -513,7 +532,7 @@ def build_update(changes: dict[str, Any]) -> dict[str, Any]:
     returned dict before passing to WFRACClient.set_status().
 
     Accepted keys: power, mode, target_temperature, fan,
-                   vane_vertical, vane_horizontal, 3d_auto, vacant, entrust
+                   vane_vertical, vane_horizontal, 3d_auto (alias: entrust)
     """
     _LOG.debug('build_update input: %s', changes)
 
@@ -593,7 +612,7 @@ def build_update(changes: dict[str, Any]) -> dict[str, Any]:
     # ── Temperature ───────────────────────────────────────────────────
     temp = changes.get('target_temperature')
     if temp is not None:
-        t = float(temp)
+        t = _setpoint(temp)
         if mode in ('fan_only', 'fan'):
             t = 25.0
         stat[4]   |= int(t / 0.5) + 128
@@ -601,26 +620,17 @@ def build_update(changes: dict[str, Any]) -> dict[str, Any]:
         _LOG.debug('build_update: target_temperature=%.1f → stat[4]=0x%02X stat_r[4]=0x%02X',
                   t, stat[4], stat_r[4])
 
-    # ── 3D Auto / Entrust ─────────────────────────────────────────────
-    auto_3d = changes.get('3d_auto')
-    entrust = changes.get('entrust')
-
-    if entrust is not None:
-        entrust_on = str(entrust).strip().lower() in {'true', '1', 'on', 'yes'} if isinstance(entrust, str) else bool(entrust)
-    else:
-        entrust_on = False
-
+    # ── 3D Auto ───────────────────────────────────────────────────────
+    # Command byte 12: 0x0C = on, 0x08 = off (0x08 marks the field as set).
+    # Receive byte 12: 0x04 = on. 'entrust' is an alias of '3d_auto'.
+    auto_3d = changes.get('3d_auto', changes.get('entrust'))
     if auto_3d is not None:
         auto_3d_on = str(auto_3d).strip().lower() in {'true', '1', 'on', 'yes'} if isinstance(auto_3d, str) else bool(auto_3d)
     else:
         auto_3d_on = False
-
-    bits = 0x00
-    if entrust_on:
-        bits |= 0x08
+    stat[12] |= 0x0C if auto_3d_on else 0x08
     if auto_3d_on:
-        bits |= 0x04
-    stat[12] |= bits
+        stat_r[12] |= 0x04
 
     # ── CRC + pack ────────────────────────────────────────────────────
     def with_crc(b: bytearray) -> bytearray:
@@ -641,8 +651,11 @@ def build_update(changes: dict[str, Any]) -> dict[str, Any]:
     # bridge.apply_changes() adds it: payload['airconId'] = runtime.config.device_id
     return {'airconStat': aircon_stat_b64}
 
-    # NOTE: airconId is intentionally NOT included here.
-    # bridge.apply_changes() adds it: payload['airconId'] = runtime.config.device_id
 
-    # NOTE: airconId is intentionally NOT included here.
-    # bridge.apply_changes() adds it: payload['airconId'] = runtime.config.device_id
+def _setpoint(value: Any) -> float:
+    """Round to the nearest 0.5 °C and clamp to SETPOINT_MIN..SETPOINT_MAX."""
+    t = round(float(value) * 2) / 2
+    clamped = min(max(t, SETPOINT_MIN), SETPOINT_MAX)
+    if clamped != t:
+        _LOG.warning('Setpoint %.1f out of range, using %.1f', t, clamped)
+    return clamped
