@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
+import shutil
 import threading
 import time
 import uuid as _uuid
@@ -11,24 +12,37 @@ import paho.mqtt.client as mqtt
 
 from .config import AppConfig, DeviceConfig
 from .discovery import DeviceDiscovery
-from .registry import Registry, RegistryDevice, registry_device_from_dict
+from .registry import REGISTRY_SCHEMA_VERSION, Registry, RegistryDevice, registry_device_from_dict
 from .wfrac import (
+    ACCOUNT_V1,
+    ACCOUNT_V2,
+    WRITE_REFUSALS,
     WFRACClient,
+    account_mode_for,
     build_update,
     extract_aircon_id,
+    extract_firmware,
+    extract_mac,
     extract_operator_id,
     normalize_status,
+    result_code,
 )
 
 _LOG = logging.getLogger(__name__)
 
 
 class DeviceRuntime:
-    def __init__(self, config: DeviceConfig, operator_id_global: str, timeout: int) -> None:
+    def __init__(self, config: DeviceConfig, operator_id_global: str, timeout: int,
+                 account_mode: str = '', mac: str = '', account_fallback: bool = False) -> None:
         self.config = config
         self.timeout = timeout
         self.operator_id_global = operator_id_global
         self.last_state: dict[str, Any] = {}
+        # '' = not determined yet (e.g. entry migrated from 1.0.0); the first
+        # poll decides and registers in that format.
+        self.account_mode = account_mode
+        self.mac = mac
+        self.account_fallback = account_fallback
         self.refresh_client(operator_id_global, timeout)
 
     def refresh_client(self, operator_id_global: str, timeout: int) -> None:
@@ -39,6 +53,8 @@ class DeviceRuntime:
             self.config.device_id or self.config.id or 'probe',
             operator_id,
             timeout,
+            account_mode=self.account_mode or ACCOUNT_V1,
+            mac=self.mac,
         )
 
 
@@ -91,10 +107,57 @@ class MqttBridge:
                 continue
             runtime = DeviceRuntime(
                 self._cfg_from_entry(entry),
-                self.config.bridge.operator_id,
+                self._operator_id,
                 self.config.bridge.command_timeout_seconds,
+                **self._account_kwargs(entry),
             )
             self.devices[device_id] = runtime
+
+    @staticmethod
+    def _account_kwargs(entry: dict[str, Any]) -> dict[str, Any]:
+        return {
+            'account_mode': entry.get('account_mode', '') or '',
+            'mac': entry.get('mac', '') or entry.get('aircon_id', '') or '',
+            'account_fallback': bool(entry.get('account_fallback', False)),
+        }
+
+    def _migrate_registry(self) -> None:
+        """Upgrade registry entries written by 1.0.0 (schema_version 1).
+
+        - back up the registry file once (registry.yaml.bak-1.0.0)
+        - operator_id: 1.0.0 copied the first remoteList entry into it, which can
+          be the app's id or (after a firmware update) the unit's MAC. Reset it to
+          the bridge's own operator_id; read commands keep using that.
+        - account_mode stays '' so the first poll determines it from the
+          firmware and registers once in that format.
+        Topics and ids are unchanged.
+        """
+        stale = [e for e in self.registry.all()
+                 if int(e.get('schema_version', 1) or 1) < REGISTRY_SCHEMA_VERSION]
+        if not stale:
+            return
+        path = self.registry.path
+        backup = path.with_name(path.name + '.bak-1.0.0')
+        try:
+            if path.exists() and not backup.exists():
+                shutil.copy2(path, backup)
+                _LOG.info('Registry backup written to %s', backup)
+        except Exception as exc:
+            _LOG.warning('Could not back up registry to %s: %s', backup, exc)
+        for entry in stale:
+            device_id = entry['id']
+            old_op = entry.get('operator_id', '')
+            changes: dict[str, Any] = {
+                'schema_version': REGISTRY_SCHEMA_VERSION,
+                'operator_id': self._operator_id,
+                'account_mode': '',
+                'account_fallback': False,
+            }
+            if not entry.get('mac'):
+                changes['mac'] = entry.get('aircon_id', '') or ''
+            self.registry.patch(device_id, **changes)
+            _LOG.info('Registry entry %s migrated to schema %s (operator_id %s -> %s)',
+                      device_id, REGISTRY_SCHEMA_VERSION, old_op or '<empty>', self._operator_id)
 
     def _cfg_from_entry(self, entry: dict[str, Any]) -> DeviceConfig:
         mqtt_id = entry.get('aircon_id') or entry.get('device_id') or entry['id']
@@ -119,6 +182,7 @@ class MqttBridge:
     def run_forever(self) -> None:
         self.registry.attach(self.client, self.config.mqtt.topic_prefix)
         self.registry.load()
+        self._migrate_registry()
         self._load_registry_devices()
         _LOG.info(
             'Starting bridge; broker=%s:%s registry-devices=%s auto_discovery=%s',
@@ -342,7 +406,8 @@ class MqttBridge:
                   device_id, action, rel, payload, changes)
         self.apply_changes(runtime, changes)
 
-    def _migrate_identity(self, old_id: str, aircon_id: str, operator_id: str) -> dict[str, Any]:
+    def _migrate_identity(self, old_id: str, aircon_id: str, operator_id: str,
+                          **account: Any) -> dict[str, Any]:
         old = self.registry.get(old_id) or {}
         new = self.registry.get(aircon_id) or {}
         merged = {
@@ -359,6 +424,8 @@ class MqttBridge:
             'discovered': True,
             'adopted': True,
             'unlinked': False,
+            'schema_version': REGISTRY_SCHEMA_VERSION,
+            **account,
         }
         self.registry.upsert(registry_device_from_dict(merged))
         if old_id != aircon_id:
@@ -372,29 +439,46 @@ class MqttBridge:
             return
         ip = entry.get('ip')
         port = int(entry.get('port', 51443))
-        operator_id = self.config.bridge.operator_id or self._operator_id
+        operator_id = self._operator_id
         _LOG.info('=== Auto-enroll start for %s at %s:%s ===', device_id, ip, port)
         try:
             probe_timeout = max(int(self.config.bridge.command_timeout_seconds), 10)
             probe_client = WFRACClient(ip, port, '1234567890ABCDEF', operator_id, probe_timeout)
             info_raw = probe_client.get_device_info()
             aircon_id = info_raw.get('contents', {}).get('airconId', '')
+            mac = extract_mac(info_raw)
             if not aircon_id:
                 raw = probe_client.get_status()
                 aircon_id = extract_aircon_id(raw)
             if not aircon_id:
                 raise ValueError('no airconId returned')
+            mac = mac or aircon_id
 
-            reg_client = WFRACClient(ip, port, aircon_id, operator_id, probe_timeout)
-            reg_client.update_account(aircon_id)
+            reg_client = WFRACClient(ip, port, aircon_id, operator_id, probe_timeout, mac=mac)
+            raw1 = reg_client.get_status()
+            firmware = extract_firmware(raw1)
+            mode = account_mode_for((normalize_status(raw1) or {}).get('model_nr'), firmware)
+            reg_client.account_mode = mode
+            code, used_mode, fallback = reg_client.register(aircon_id)
+            _LOG.info('Enroll %s: firmware=%s account management=%s result=%s%s',
+                      aircon_id, firmware, used_mode, code, ' (fallback)' if fallback else '')
+            if code != 0:
+                raise ValueError(f'updateAccountInfo refused with result {code}')
             raw2 = reg_client.get_status()
-            learned_op = extract_operator_id(raw2) or operator_id
-            merged = self._migrate_identity(device_id, aircon_id, learned_op)
+            learned_op = operator_id
+            merged = self._migrate_identity(
+                device_id, aircon_id, learned_op,
+                mac=mac, account_mode=used_mode, account_fallback=fallback,
+                firm_type=firmware['firm_type'], wireless_ver=firmware['wireless'],
+                mcu_ver=firmware['mcu'],
+            )
             runtime = DeviceRuntime(
                 self._cfg_from_entry(merged),
-                self.config.bridge.operator_id,
+                self._operator_id,
                 self.config.bridge.command_timeout_seconds,
+                **self._account_kwargs(merged),
             )
+            self.publish_firmware(runtime, firmware)
             self.devices[aircon_id] = runtime
             self.subscribe_device_topics(aircon_id)
             self.publish_discovery(runtime)
@@ -446,6 +530,8 @@ class MqttBridge:
         """
         Combined forget + deregister:
         1. Try deleteAccountInfo on the physical device (best-effort; device may be offline).
+           Skipped under account management V2: the MAC account is shared with
+           the official app and every other client.
         2. Purge ALL retained MQTT topics: state subtopics, availability, enroll/result,
            ha climate set, registry entry, all HA discovery topics.
         3. Remove from in-memory runtime and registry.
@@ -458,10 +544,15 @@ class MqttBridge:
         ip          = entry.get('ip', '')
         port        = int(entry.get('port', 51443))
         aircon_id   = entry.get('aircon_id') or entry.get('device_id') or device_id
-        operator_id = entry.get('operator_id') or self.config.bridge.operator_id or self._operator_id
+        operator_id = entry.get('operator_id') or self._operator_id
         _LOG.info('=== Deregister start: device=%s ip=%s aircon_id=%s ===', device_id, ip, aircon_id)
         # Step 1: best-effort physical deregistration
-        if ip:
+        if entry.get('account_mode') == ACCOUNT_V2:
+            # Under V2 every client (the official app included) shares the
+            # unit's MAC as account; deleting it would log them all out.
+            _LOG.info('deregister: %s uses account management V2 - keeping the shared '
+                      'account, skipping deleteAccountInfo', device_id)
+        elif ip:
             try:
                 from .wfrac import WFRACClient
                 cli = WFRACClient(ip, port, aircon_id, operator_id,
@@ -490,7 +581,7 @@ class MqttBridge:
         # State subtopics
         state_keys = [
             'state', 'availability', 'command', 'set',
-            'enroll/result', 'ha/climate/set',
+            'enroll/result', 'ha/climate/set', 'firmware',
         ]
         for key in state_keys:
             self.client.publish(self.topic(device_id, key), payload='', retain=True, qos=self.config.mqtt.qos)
@@ -506,8 +597,9 @@ class MqttBridge:
             return
         runtime = DeviceRuntime(
             self._cfg_from_entry(entry),
-            self.config.bridge.operator_id,
+            self._operator_id,
             self.config.bridge.command_timeout_seconds,
+            **self._account_kwargs(entry),
         )
         self.devices[device_id] = runtime
         self.subscribe_device_topics(device_id)
@@ -577,19 +669,114 @@ class MqttBridge:
         payload['airconId'] = runtime.config.id
         _LOG.info('Applying state command to %s (ip=%s): %s', runtime.config.id, runtime.config.ip, merged)
         result = runtime.client.set_status(payload)
-        _LOG.info('setAirconStat result for %s: %s', runtime.config.id, result.get('result'))
+        code = result_code(result)
+        _LOG.info('setAirconStat result for %s: %s', runtime.config.id, code)
+        if code in WRITE_REFUSALS and self._recover_write(runtime, code):
+            result = runtime.client.set_status(payload)
+            _LOG.info('setAirconStat retry result for %s: %s', runtime.config.id, result_code(result))
         self.poll_device(runtime)
+
+    def _set_account_mode(self, runtime: DeviceRuntime, mode: str, fallback: bool) -> None:
+        runtime.account_mode = mode
+        runtime.account_fallback = fallback
+        runtime.client.account_mode = mode
+        runtime.client.mac = runtime.mac
+        self.registry.patch(runtime.config.id, account_mode=mode, account_fallback=fallback,
+                            mac=runtime.mac)
+        self.publish_registry_state()
+
+    def _ensure_mac(self, runtime: DeviceRuntime) -> str:
+        if not runtime.mac:
+            try:
+                runtime.mac = extract_mac(runtime.client.get_device_info())
+            except Exception as exc:
+                _LOG.warning('getDeviceInfo for MAC failed on %s: %s', runtime.config.id, exc)
+            runtime.mac = runtime.mac or runtime.config.id
+        runtime.client.mac = runtime.mac
+        return runtime.mac
+
+    def _register(self, runtime: DeviceRuntime, mode: str, force_fallback: bool = False) -> bool:
+        """Register in `mode` (with one try in the other format); True on result 0."""
+        self._ensure_mac(runtime)
+        runtime.client.account_mode = mode
+        aircon_id = runtime.config.id
+        code, used_mode, fallback = runtime.client.register(aircon_id)
+        if code != 0:
+            _LOG.warning('Registration of %s as %s failed with result %s', aircon_id, mode, code)
+            runtime.client.account_mode = runtime.account_mode or ACCOUNT_V1
+            return False
+        self._set_account_mode(runtime, used_mode, fallback or force_fallback)
+        _LOG.info('Registered %s with account management %s%s', aircon_id, used_mode,
+                  ' (fallback; firmware rule overridden)' if (fallback or force_fallback) else '')
+        return True
+
+    def _recover_write(self, runtime: DeviceRuntime, code: int | None) -> bool:
+        """setAirconStat was refused (2/20): switch V1 -> V2 once, or register again."""
+        if runtime.client.account_mode != ACCOUNT_V2:
+            _LOG.warning('setAirconStat refused on %s with result %s in V1 format; '
+                         'switching to account management V2', runtime.config.id, code)
+            # The firmware rule missed this unit: keep V2 regardless of it.
+            return self._register(runtime, ACCOUNT_V2, force_fallback=True)
+        _LOG.warning('setAirconStat refused on %s with result %s; registering again',
+                     runtime.config.id, code)
+        return self._register(runtime, ACCOUNT_V2, force_fallback=runtime.account_fallback)
+
+    def _follow_firmware(self, runtime: DeviceRuntime, raw: dict[str, Any],
+                         state: dict[str, Any]) -> None:
+        """Track firmware; (re-)register when the account format it calls for changes."""
+        firmware = extract_firmware(raw)
+        entry = self.registry.get(runtime.config.id) or {}
+        stored = {'firm_type': entry.get('firm_type', ''), 'wireless': entry.get('wireless_ver', ''),
+                  'mcu': entry.get('mcu_ver', '')}
+        if firmware != stored:
+            if any(stored.values()):
+                _LOG.info('Firmware of %s changed: %s -> %s', runtime.config.id, stored, firmware)
+            self.registry.patch(runtime.config.id, firm_type=firmware['firm_type'],
+                                wireless_ver=firmware['wireless'], mcu_ver=firmware['mcu'])
+            self.publish_registry_state()
+        if runtime.account_fallback and runtime.account_mode:
+            desired = runtime.account_mode
+        else:
+            desired = account_mode_for(state.get('model_nr'), firmware)
+        if desired != runtime.account_mode:
+            _LOG.info('Account management for %s: %s -> %s (firmware %s)', runtime.config.id,
+                      runtime.account_mode or '<undetermined>', desired, firmware)
+            if not self._register(runtime, desired):
+                # Do not retry on every poll; a refused write triggers
+                # registration again (_recover_write).
+                self._set_account_mode(runtime, desired, runtime.account_fallback)
+        self.publish_firmware(runtime, firmware)
+
+    def publish_firmware(self, runtime: DeviceRuntime, firmware: dict[str, str]) -> None:
+        payload = {
+            **firmware,
+            'account_mode': runtime.account_mode,
+            'account_fallback': runtime.account_fallback,
+        }
+        self.client.publish(self.topic(runtime.config.id, 'firmware'), json.dumps(payload),
+                            retain=True, qos=self.config.mqtt.qos)
 
     def poll_device(self, runtime: DeviceRuntime) -> None:
         try:
             raw = runtime.client.get_status()
-            learned_operator_id = extract_operator_id(raw)
-            if learned_operator_id and learned_operator_id != runtime.config.operator_id:
-                runtime.config.operator_id = learned_operator_id
-                runtime.refresh_client(self.config.bridge.operator_id, self.config.bridge.command_timeout_seconds)
-                self.registry.patch(runtime.config.id, operator_id=learned_operator_id)
-                self.publish_registry_state()
             state = normalize_status(raw)
+            mode_before = runtime.account_mode
+            if state:
+                self._follow_firmware(runtime, raw, state)
+            # V1 only: if our own operator_id is no longer registered, use one
+            # the unit knows. Under V2 the list holds the shared MAC account,
+            # and reads keep our own operator_id. Skipped in the poll that just
+            # registered: this answer predates the registration.
+            if mode_before == ACCOUNT_V1 and runtime.account_mode == ACCOUNT_V1:
+                contents = raw.get('contents', raw)
+                remote_list = [e.strip() for e in (contents.get('remoteList') or []) if e and e.strip()]
+                current = runtime.config.operator_id or self._operator_id
+                learned_operator_id = extract_operator_id(raw)
+                if learned_operator_id and current not in remote_list:
+                    runtime.config.operator_id = learned_operator_id
+                    runtime.refresh_client(self._operator_id, self.config.bridge.command_timeout_seconds)
+                    self.registry.patch(runtime.config.id, operator_id=learned_operator_id)
+                    self.publish_registry_state()
             runtime.last_state = state
             self.publish_state(runtime, state)
             self.client.publish(self.topic(runtime.config.id, 'availability'), 'online', retain=True, qos=self.config.mqtt.qos)

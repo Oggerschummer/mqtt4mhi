@@ -14,6 +14,7 @@ MQTT bridge for **Mitsubishi Heavy Industries WF-RAC** Wi-Fi adapters.
 - Persistent YAML registry of known devices.
 - Stable per-device MQTT topics using the device `airconId`.
 - Automatic enrollment with a persistent operator ID.
+- Supports the WF-RAC module firmware with account management V2 (November 2026 and later); the account format is picked per device from its firmware.
 - Periodic polling and full decoded state publishing.
 - Home Assistant MQTT Discovery for climate, sensors, switches, and selects.
 - MQTT command support for direct field updates and Home Assistant-style climate commands.
@@ -63,7 +64,7 @@ Docker is the recommended deployment model.
 services:
   mqtt4mhi:
     build: .
-    image: mqtt4mhi:latest
+    image: mqtt4mhi:1.1.0
     container_name: mqtt4mhi
     restart: unless-stopped
     network_mode: host
@@ -190,6 +191,38 @@ The registry is the authoritative source for known devices during startup. Regis
 
 This allows the bridge to restore known devices even if retained MQTT messages are unavailable.
 
+Since 1.1.0 each entry also stores `mac`, `account_mode` (`v1`/`v2`), `account_fallback`, the firmware versions (`firm_type`, `wireless_ver`, `mcu_ver`) and `schema_version`.
+
+---
+
+## Firmware and account management V2
+
+Since 30 November 2026 the Smart M-Air app offers new WF-RAC module firmware (`WF-RAC` 010/142, `WF-RAC-HTTPS` 033/222, `WCBN4612L` 054/999). It uses **account management V2**: state can still be read with the old request format, but every write is refused (`result` 20, or 2 on `WF-RAC-HTTPS`). The update cannot be undone.
+
+Under V2 the three write commands (`setAirconStat`, `updateAccountInfo`, `deleteAccountInfo`) are sent with `apiVer` `"2.0"` and the unit's MAC as `operatorId`/`accountId`; `setAirconStat` also carries `"opemode": 0`. Reads stay at `apiVer` `"1.0"` with the bridge's own operator ID.
+
+mqtt4mhi picks the format per device on every poll, the same way the official app does, from the versions in the `getAirconStat` answer:
+
+- model 3 (ZT series): V2 from wireless version 40;
+- all other models: V2 for MCU version 140–199 or 220–299;
+- otherwise V1.
+
+When the format changes (e.g. the firmware is updated in the app while the bridge runs), the device is registered again right away. If a registration is refused with result 10/20, or a write with result 2/20, the other format is tried once; if it works, the device stays on it (`account_fallback: true`).
+
+Under V2 all clients, the official app included, share one account. **Deregistering a V2 device therefore does not send `deleteAccountInfo`**, as that would log out the app as well.
+
+The detected firmware and format are published retained on `mqtt4mhi/<id>/firmware`.
+
+## Upgrading from 1.0.0
+
+Nothing has to be done manually. On the first start of 1.1.0:
+
+1. The registry file is backed up once as `registry.yaml.bak-1.0.0`.
+2. Every entry is migrated to `schema_version: 2`. Its `operator_id` is reset to the bridge's own operator ID (1.0.0 could have copied another client's ID from the device's account list into it).
+3. On the first poll the account format is determined from the firmware and the device is registered once in that format.
+
+Device IDs and MQTT topics do not change, so existing Home Assistant / openHAB configurations keep working. Downgrading to 1.0.0 ignores the new registry fields, but devices on V2 firmware cannot be controlled with 1.0.0.
+
 ---
 
 ## MQTT topics
@@ -218,6 +251,7 @@ All topics are rooted at `MQTT_TOPIC_PREFIX`, which defaults to `mqtt4mhi`.
 | `mqtt4mhi/<id>/state/<field>` | yes | Per-field state topic |
 | `mqtt4mhi/<id>/availability` | yes | `online` / `offline` |
 | `mqtt4mhi/<id>/enroll/result` | yes | Result of latest enrollment action |
+| `mqtt4mhi/<id>/firmware` | yes | JSON: `firm_type`, `wireless`, `mcu`, `account_mode`, `account_fallback` |
 
 #### Subscribed by the bridge
 
@@ -231,7 +265,7 @@ All topics are rooted at `MQTT_TOPIC_PREFIX`, which defaults to `mqtt4mhi`.
 | `mqtt4mhi/<id>/adopt` | `true` | Adopt a discovered device |
 | `mqtt4mhi/<id>/unlink` | `true` | Stop active polling but keep registry entry |
 | `mqtt4mhi/<id>/relink` | `true` | Resume polling of an unlinked device |
-| `mqtt4mhi/<id>/deregister` | `true` | Remove device from registry and purge related MQTT state |
+| `mqtt4mhi/<id>/deregister` | `true` | Remove device from registry and purge related MQTT state; sends `deleteAccountInfo` only for V1 devices |
 
 ---
 
@@ -344,6 +378,7 @@ INFO logging is intended for normal operations and includes:
 
 - startup and broker connection
 - device discovery and enrollment events
+- registry migration, detected firmware, account management (V1/V2) and (re-)registrations
 - decoded device state summaries
 - incoming MQTT command summaries
 - outbound human-readable state command summaries
@@ -382,6 +417,8 @@ Known devices are restored from the YAML registry file, while background discove
 
 Verify the device ID and topic path. The per-device MQTT topic always uses the device `airconId`.
 
+If state is read but every command is refused (`setAirconStat result` 2 or 20 in the log), check `mqtt4mhi/<id>/firmware`: the unit probably runs firmware with account management V2. See [Firmware and account management V2](#firmware-and-account-management-v2).
+
 ### Home Assistant entities do not appear
 
 Republish discovery payloads:
@@ -419,6 +456,12 @@ mosquitto_pub -h <MQTT_HOST> -p 1883 -u <MQTT_USER> -P <MQTT_PASSWORD> \
 ## Disclaimer
 
 This project is the result of an **AI-supported vibe-coding** process. As with any AI-generated or AI-assisted result, there is no guarantee of correctness, completeness, or fitness for a specific purpose. The implementation, configuration, and behavior should be validated carefully in the target environment before productive use.
+
+---
+
+## Changelog
+
+See [CHANGELOG.md](CHANGELOG.md).
 
 ---
 

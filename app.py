@@ -75,8 +75,11 @@ def main() -> None:
                 config_path = candidate
                 break
 
+    from mqtt4mhi import __version__
     from mqtt4mhi.config import load_config
     from mqtt4mhi.bridge import MqttBridge
+
+    logging.getLogger('mqtt4mhi').info('mqtt4mhi %s starting', __version__)
 
     config = load_config(config_path)
     bridge = MqttBridge(config)
