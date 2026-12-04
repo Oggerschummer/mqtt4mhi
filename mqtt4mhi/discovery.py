@@ -1,8 +1,7 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from ipaddress import ip_network, IPv4Network, IPv4Address
-import ipaddress
+from ipaddress import ip_network, IPv4Network
 import logging
 import re
 import socket
@@ -34,7 +33,6 @@ class DeviceDiscovery:
         read from `socket.getaddrinfo` on each interface name obtained via
         `socket.if_nameindex()` where available, with a POSIX ioctl fallback.
         """
-        import socket
         import struct
         import fcntl
 
@@ -44,7 +42,6 @@ class DeviceDiscovery:
 
         def _ioctl_ipv4(ifname: str, sioc: int) -> str | None:
             try:
-                import array
                 s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
                 ifreq = struct.pack('256s', ifname[:IFNAMSIZ - 1].encode())
                 res = fcntl.ioctl(s.fileno(), sioc, ifreq)
@@ -108,8 +105,13 @@ class DeviceDiscovery:
         for port in self.cfg.scan_ports:
             if not self._is_open(host, port):
                 continue
-            _LOG.info('Port open at %s:%s — probing getDeviceInfo', host, port)
+            _LOG.debug('Port open at %s:%s - probing getDeviceInfo', host, port)
             aircon_id = self._probe_device_info(host, port)
+            if not aircon_id:
+                # Something else listens on this port: not a WF-RAC module.
+                _LOG.info('%s:%s has the port open but answered getDeviceInfo without an airconId; ignored',
+                          host, port)
+                continue
             _LOG.info('WF-RAC detected at %s:%s  airconId=%s', host, port, aircon_id or '<none>')
             return {
                 'id': slugify(f'wfrac_{host}'),

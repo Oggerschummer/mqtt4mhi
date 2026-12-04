@@ -2,6 +2,24 @@
 
 Versioning: `MAJOR.MINOR.PATCH`.
 
+## 2.1.0 – 2026-12-05
+
+### Changed
+- Devices are polled in parallel (up to 8 at a time). While a device is
+  offline its requests time out after 3 s, so it no longer delays the others.
+- The network scan only accepts hosts that answer `getDeviceInfo` with an
+  `airconId`; other hosts with port 51443 open are no longer enrolled by
+  `auto_adopt`.
+- Docker healthcheck (`app.py --healthcheck`): healthy while the main loop
+  runs and MQTT is connected.
+- MQTT disconnects are logged.
+- Removed unused imports in the network scan.
+
+### Added
+- pytest suite (`tests/`) with a simulated WF-RAC module and a fake MQTT
+  client; GitHub Actions workflow running it on Python 3.11–3.13.
+- `requirements-dev.txt`.
+
 ## 2.0.0 – 2026-12-05
 
 Breaking: new MQTT interface and discovery. See README, *Upgrading from 1.x to 2.0*.

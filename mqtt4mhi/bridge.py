@@ -60,6 +60,9 @@ from .wfrac import (
 
 _LOG = logging.getLogger(__name__)
 
+# Heartbeat for the Docker healthcheck (app.py --healthcheck).
+HEALTH_FILE = Path('/tmp/mqtt4mhi-health.json')
+
 # Fields of <id>/state, in publishing order.
 STATE_FIELDS = (
     'power', 'mode', 'hvac_mode', 'target_temperature', 'current_temperature',
@@ -196,6 +199,11 @@ class MqttBridge:
     # _EARLY_RESCAN_MIN_SECONDS.
     _UNREACHABLE_POLLS = 3
     _EARLY_RESCAN_MIN_SECONDS = 300
+    # Request timeout while a device is offline, so it does not hold up a
+    # poll round; the configured timeout applies again once it answers.
+    _OFFLINE_TIMEOUT_SECONDS = 3
+    # Devices polled in parallel per round.
+    _POLL_WORKERS = 8
 
     def __init__(self, config: AppConfig) -> None:
         self.config = config
@@ -225,6 +233,8 @@ class MqttBridge:
         self._requests = ThreadPoolExecutor(max_workers=1, thread_name_prefix='mqtt4mhi-request')
         # Device commands: off the network thread too, in arrival order.
         self._commands = ThreadPoolExecutor(max_workers=1, thread_name_prefix='mqtt4mhi-command')
+        self._polls = ThreadPoolExecutor(max_workers=self._POLL_WORKERS, thread_name_prefix='mqtt4mhi-poll')
+        self.mqtt_connected = False
 
         self.client = mqtt.Client(
             mqtt.CallbackAPIVersion.VERSION2,
@@ -236,6 +246,7 @@ class MqttBridge:
         self.client.will_set(self.topic('bridge', 'availability'), payload='offline',
                              qos=config.mqtt.qos, retain=True)
         self.client.on_connect = self.on_connect
+        self.client.on_disconnect = self.on_disconnect
         self.client.on_message = self.on_message
 
     # ── helpers ───────────────────────────────────────────────────────────────
@@ -358,25 +369,49 @@ class MqttBridge:
         self.publish_devices()
         self.publish_all_discovery(force=True)
         self.maybe_discover()
+        self.write_health()
         try:
             signal.signal(signal.SIGTERM, lambda *_: self.stop_event.set())
         except ValueError:
             pass  # not in the main thread
         try:
             while not self.stop_event.is_set():
-                for device_id, runtime in list(self.devices.items()):
-                    reg = self.registry.get(device_id) or {}
-                    if not reg.get('adopted') or reg.get('unlinked'):
-                        continue
-                    self.poll_device(runtime)
+                self.poll_all()
                 self._maybe_rescan()
+                self.write_health()
                 self.stop_event.wait(self.config.bridge.poll_interval_seconds)
         finally:
             self._shutdown()
 
+    def poll_all(self) -> None:
+        """Poll all active devices in parallel; return when every poll is done."""
+        active = []
+        for device_id, runtime in list(self.devices.items()):
+            reg = self.registry.get(device_id) or {}
+            if reg.get('adopted') and not reg.get('unlinked'):
+                active.append(runtime)
+        for future in [self._polls.submit(self.poll_device, rt) for rt in active]:
+            try:
+                future.result()
+            except Exception as exc:  # poll_device handles its own errors
+                _LOG.warning('Poll worker failed: %s', exc)
+
+    def write_health(self) -> None:
+        try:
+            HEALTH_FILE.write_text(json.dumps({
+                'ts': time.time(),
+                'mqtt_connected': self.mqtt_connected,
+                'poll_interval_seconds': self.config.bridge.poll_interval_seconds,
+                'devices_online': sum(1 for rt in list(self.devices.values()) if rt.available),
+                'devices': len(self.devices),
+            }))
+        except Exception as exc:
+            _LOG.debug('Could not write %s: %s', HEALTH_FILE, exc)
+
     def _shutdown(self) -> None:
         _LOG.info('Stopping bridge; marking devices offline')
         self._requests.shutdown(wait=False, cancel_futures=True)
+        self._polls.shutdown(wait=True, cancel_futures=True)
         self._commands.shutdown(wait=True, cancel_futures=False)
         infos = [self._publish(self.topic(device_id, 'availability'), 'offline') for device_id in list(self.devices)]
         infos.append(self._publish(self.topic('bridge', 'availability'), 'offline'))
@@ -398,6 +433,12 @@ class MqttBridge:
             client.subscribe(f'{self.config.mqtt.discovery_prefix}/status', qos=qos)
         # Also after a reconnect: the broker may have published the last will.
         self._publish(self.topic('bridge', 'availability'), 'online')
+        self.mqtt_connected = True
+
+    def on_disconnect(self, client, userdata, flags, reason_code, properties):
+        self.mqtt_connected = False
+        if not self.stop_event.is_set():
+            _LOG.warning('Disconnected from MQTT broker: %s (paho reconnects)', reason_code)
 
     def _clear_legacy_topics(self) -> None:
         """Remove retained topics of mqtt4mhi 1.x once (marker file in the data dir)."""
@@ -955,6 +996,9 @@ class MqttBridge:
             self._poll_device_locked(runtime)
 
     def _poll_device_locked(self, runtime: DeviceRuntime) -> None:
+        offline = runtime.consecutive_failures >= self._UNREACHABLE_POLLS
+        runtime.client.timeout = (min(self._OFFLINE_TIMEOUT_SECONDS, self.config.bridge.command_timeout_seconds)
+                                  if offline else self.config.bridge.command_timeout_seconds)
         try:
             raw = runtime.client.get_status()
             state = self._read_state(runtime, raw)
