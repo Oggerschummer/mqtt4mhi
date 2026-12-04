@@ -26,7 +26,18 @@ class RegistryDevice:
     discovered: bool = False
     adopted: bool = False
     unlinked: bool = False
+    # Account management V2 (since 1.1.0). Entries written by 1.0.0 lack these
+    # and load with the defaults; schema_version 1 marks them for migration.
+    mac: str = ''
+    account_mode: str = ''          # '' = not determined yet, 'v1' or 'v2'
+    account_fallback: bool = False  # True once registration only worked in the other format
+    firm_type: str = ''
+    wireless_ver: str = ''
+    mcu_ver: str = ''
+    schema_version: int = 1
 
+
+REGISTRY_SCHEMA_VERSION = 2
 
 _REGISTRY_FIELDS = {f.name for f in __import__('dataclasses').fields(RegistryDevice)}
 
@@ -74,6 +85,10 @@ class Registry:
             _LOG.info('Registry loaded from %s: %d device(s)', self._path, len(loaded))
         except Exception as exc:
             _LOG.warning('Failed to load registry file %s: %s', self._path, exc)
+
+    @property
+    def path(self) -> Path:
+        return self._path
 
     def save(self) -> None:
         try:

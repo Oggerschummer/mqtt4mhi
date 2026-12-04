@@ -11,6 +11,14 @@ Endpoint:   HTTPS POST https://<ip>:51443/beaver/command/<cmd>
             (self-signed TLS cert, verify=False is required)
 Body:       {"apiVer":"1.0","command":"...","deviceId":"...","operatorId":"...","timestamp":<unix>}
 
+Account management V2 (module firmware from November 2026, e.g. WF-RAC 010/142,
+WF-RAC-HTTPS 033/222, WCBN4612L 054/999):
+  setAirconStat / updateAccountInfo / deleteAccountInfo use apiVer "2.0" and the
+  unit's MAC as operatorId (and as accountId). setAirconStat additionally carries
+  a top-level "opemode": 0 (local). Read commands stay at apiVer "1.0" with the
+  client's own operatorId. Old-format writes are refused with result 20
+  (WF-RAC-HTTPS: result 2 on setAirconStat).
+
 setAirconStat contents MUST contain:
   { "airconId": "<hardware MAC>", "airconStat": "<b64-of-cmd+rcv>" }
 
@@ -42,6 +50,25 @@ urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
 _LOG = logging.getLogger(__name__)
 API_VERSION = '1.0'
+API_VERSION_V2 = '2.0'
+
+ACCOUNT_V1 = 'v1'
+ACCOUNT_V2 = 'v2'
+# Commands that move to the V2 envelope; everything else stays V1.
+V2_COMMANDS = frozenset({'setAirconStat', 'updateAccountInfo', 'deleteAccountInfo'})
+# Registration answers that can mean "wrong account format" (10 = internal error,
+# 20 = update required). 1/11/12 are the write lock and say nothing about it.
+FORMAT_REFUSALS = frozenset({10, 20})
+# setAirconStat answers that mean "not accepted under this account": 2 is an
+# unknown operatorId (also how WF-RAC-HTTPS 033/222 refuses the V1 format),
+# 20 is how other V2 firmware refuses it.
+WRITE_REFUSALS = frozenset({2, 20})
+
+# Firmware rule as applied by the official app (per unit, from the versions in
+# the getAirconStat answer).
+_ZT_MODEL_NR = 3
+_ZT_WIRELESS_V2_MIN = 40
+_MCU_V2_RANGES = ((140, 199), (220, 299))
 
 # ── Temperature lookup tables ─────────────────────────────────────────────────
 
@@ -121,26 +148,40 @@ def _temp_idx(byte_val: int) -> int:
 # ── WFRACClient ───────────────────────────────────────────────────────────────
 
 class WFRACClient:
-    def __init__(self, ip: str, port: int, device_id: str, operator_id: str, timeout: int) -> None:
+    def __init__(self, ip: str, port: int, device_id: str, operator_id: str, timeout: int,
+                 account_mode: str = ACCOUNT_V1, mac: str = '') -> None:
         self.ip = ip
         self.port = port
         self.device_id = device_id
         self.operator_id = operator_id
         self.timeout = timeout
+        self.account_mode = account_mode or ACCOUNT_V1
+        self.mac = mac or ''
         self._method: str | None = None
         self._next_request_at: float = 0.0
 
-    def _post(self, command: str, contents: dict[str, Any] | None = None) -> dict[str, Any]:
+    def _effective_mode(self, account_mode: str | None = None) -> str:
+        """The format that can really be sent: V2 needs the MAC to put in it."""
+        mode = account_mode or self.account_mode
+        if mode == ACCOUNT_V2 and not self.mac:
+            _LOG.warning('Account management V2 requested but MAC unknown; sending V1 format')
+            return ACCOUNT_V1
+        return mode
+
+    def _post(self, command: str, contents: dict[str, Any] | None = None,
+              account_mode: str | None = None) -> dict[str, Any]:
+        v2 = command in V2_COMMANDS and self._effective_mode(account_mode) == ACCOUNT_V2
         body: dict[str, Any] = {
-            'apiVer': API_VERSION,
+            'apiVer': API_VERSION_V2 if v2 else API_VERSION,
             'command': command,
             'deviceId': self.device_id,
-            'operatorId': self.operator_id,
+            'operatorId': self.mac if v2 else self.operator_id,
             'timestamp': int(time.time()),
         }
+        if v2 and command == 'setAirconStat':
+            body['opemode'] = 0
         if contents is not None:
             body['contents'] = contents
-
         now = time.time()
         wait = self._next_request_at - now
         if wait > 0:
@@ -204,21 +245,52 @@ class WFRACClient:
             )
         return raw
 
-    def update_account(self, aircon_id: str, timezone: str = 'Europe/Berlin') -> dict[str, Any]:
-        _LOG.info('Registering operatorId=%s on airconId=%s', self.operator_id, aircon_id)
+    def _account_id(self, account_mode: str | None = None) -> str:
+        return self.mac if self._effective_mode(account_mode) == ACCOUNT_V2 else self.operator_id
+
+    def update_account(self, aircon_id: str, timezone: str = 'Europe/Berlin',
+                       account_mode: str | None = None) -> dict[str, Any]:
+        mode = self._effective_mode(account_mode)
+        account_id = self._account_id(mode)
+        _LOG.info('Registering accountId=%s on airconId=%s (account management %s)',
+                  account_id, aircon_id, mode)
         return self._post('updateAccountInfo', contents={
-            'accountId': self.operator_id,
+            'accountId': account_id,
             'airconId':  aircon_id,
             'remote':    0,
             'timezone':  timezone,
-        })
+        }, account_mode=mode)
+
+    def register(self, aircon_id: str, timezone: str = 'Europe/Berlin') -> tuple[int | None, str, bool]:
+        """Register in the configured format; on a format refusal try the other one once.
+
+        Returns (result code, mode that was used last, fallback_used). When the
+        other format is accepted the client stays on it.
+        """
+        first = self._effective_mode()
+        result = _result_code(self.update_account(aircon_id, timezone, account_mode=first))
+        if result not in FORMAT_REFUSALS:
+            return result, first, False
+        other = ACCOUNT_V1 if first == ACCOUNT_V2 else ACCOUNT_V2
+        if other == ACCOUNT_V2 and not self.mac:
+            _LOG.warning('Registration refused with result %s; MAC unknown, cannot try V2', result)
+            return result, first, False
+        _LOG.info('Registration as %s refused with result %s; trying %s once', first, result, other)
+        result2 = _result_code(self.update_account(aircon_id, timezone, account_mode=other))
+        if result2 == 0:
+            self.account_mode = other
+            return result2, other, True
+        return result, first, False
 
     def delete_account(self, aircon_id: str) -> dict[str, Any]:
-        _LOG.info('Unregistering operatorId=%s from airconId=%s', self.operator_id, aircon_id)
+        mode = self._effective_mode()
+        account_id = self._account_id(mode)
+        _LOG.info('Unregistering accountId=%s from airconId=%s (account management %s)',
+                  account_id, aircon_id, mode)
         return self._post('deleteAccountInfo', contents={
-            'accountId': self.operator_id,
+            'accountId': account_id,
             'airconId':  aircon_id,
-        })
+        }, account_mode=mode)
 
     def set_status(self, payload: dict[str, Any]) -> dict[str, Any]:
         """Send setAirconStat. payload MUST include airconId, airconStat."""
@@ -245,6 +317,69 @@ def extract_operator_id(raw: dict[str, Any]) -> str:
 def extract_aircon_id(raw: dict[str, Any]) -> str:
     contents = raw.get('contents', raw)
     return contents.get('airconId', '')
+
+
+def extract_mac(raw: dict[str, Any]) -> str:
+    """MAC from a getDeviceInfo answer (macAddress), sent exactly as returned.
+
+    Falls back to airconId, which carries the same string on known firmware.
+    """
+    contents = raw.get('contents', raw)
+    mac = contents.get('macAddress') or contents.get('airconId') or ''
+    return mac if isinstance(mac, str) else ''
+
+
+def _result_code(raw: Any) -> int | None:
+    if not isinstance(raw, dict):
+        return None
+    try:
+        return int(raw.get('result'))
+    except (TypeError, ValueError):
+        return None
+
+
+def result_code(raw: Any) -> int | None:
+    return _result_code(raw)
+
+
+def _section_ver(section: Any) -> str:
+    if isinstance(section, dict):
+        val = section.get('firmVer')
+        return str(val) if val not in (None, '') else ''
+    return ''
+
+
+def extract_firmware(raw: dict[str, Any]) -> dict[str, str]:
+    """firmType, wireless.firmVer and mcu.firmVer from a getAirconStat answer ('' if absent)."""
+    contents = raw.get('contents', raw)
+    firm_type = contents.get('firmType')
+    return {
+        'firm_type': str(firm_type) if firm_type else '',
+        'wireless': _section_ver(contents.get('wireless')),
+        'mcu': _section_ver(contents.get('mcu')),
+    }
+
+
+def _ver_num(value: str) -> int | None:
+    try:
+        return int(str(value).strip())
+    except (TypeError, ValueError):
+        return None
+
+
+def account_mode_for(model_nr: int | None, firmware: dict[str, str]) -> str:
+    """Account management the firmware calls for, as the official app decides it.
+
+    ZT series (model 3): V2 from wireless 40. Others: V2 for MCU 140-199 / 220-299.
+    Anything not readable as a number stays V1.
+    """
+    if model_nr == _ZT_MODEL_NR:
+        wireless = _ver_num(firmware.get('wireless', ''))
+        return ACCOUNT_V2 if wireless is not None and wireless >= _ZT_WIRELESS_V2_MIN else ACCOUNT_V1
+    mcu = _ver_num(firmware.get('mcu', ''))
+    if mcu is not None and any(lo <= mcu <= hi for lo, hi in _MCU_V2_RANGES):
+        return ACCOUNT_V2
+    return ACCOUNT_V1
 
 
 # ── Decode ────────────────────────────────────────────────────────────────────
