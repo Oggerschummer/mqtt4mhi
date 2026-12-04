@@ -118,14 +118,12 @@ _OUTDOOR_TEMP = [
 _MODE_MAP_READ  = {0x00:'auto', 0x08:'cool', 0x10:'heat', 0x0C:'fan_only', 0x04:'dry'}
 _FAN_MAP_READ   = {0x07:'auto', 0x00:'quiet', 0x01:'low', 0x02:'medium',
                    0x06:'high', 0x0E:'high', 0x0F:'auto'}
-# Options the bridge publishes. Aliases are still accepted on write.
+# Values accepted on write and reported on read.
+MODE_OPTIONS = ['auto', 'cool', 'heat', 'dry', 'fan_only']
+HVAC_MODE_OPTIONS = ['off', *MODE_OPTIONS]
 FAN_OPTIONS = ['auto', 'quiet', 'low', 'medium', 'high']
 VANE_VERTICAL_OPTIONS = ['auto', 'high', 'up_mid', 'middle', 'down_mid']
 VANE_HORIZONTAL_OPTIONS = ['auto', 'left', 'left_mid', 'center', 'right_mid', 'right', 'wide', 'spot']
-# Write aliases: 'powerful' had the same encoding as 'high'; 'down' was not a
-# valid position (the unit has auto + 4); 'swing' was encoded like 'auto'.
-FAN_ALIASES = {'powerful': 'high'}
-VANE_VERTICAL_ALIASES = {'down': 'down_mid', 'swing': 'auto'}
 
 
 def _crc16_ccitt(data: list[int]) -> int:
@@ -450,7 +448,6 @@ def _parse_aircon_stat(aircon_stat_b64: str) -> dict[str, Any]:
 
     # 3D auto ("Entrust" in the reference library): bits 2-3 of byte 12 read 01.
     # Units on the legacy bus report byte 12 as a constant 1, i.e. always off.
-    entrust = auto_3d
     result = {
         'power':               running,
         'mode':                mode,
@@ -458,23 +455,24 @@ def _parse_aircon_stat(aircon_stat_b64: str) -> dict[str, Any]:
         'target_temperature':  preset,
         'vane_vertical':       vane_v,
         'vane_horizontal':     vane_h,
-        '3d_auto':             auto_3d,
-        'entrust':             entrust,
-        'error':               error,
+        'auto_3d':             auto_3d,
         'error_code':          error_code,
         'model_nr':            model,
         'vacant':              vacant,
         'current_temperature': indoor,
         'outdoor_temperature': outdoor,
-        'power_consumption_w': power_w,
+        # Energy of the current run in 0.25 kWh steps; the unit resets it at
+        # power-on. On a multi-split every running indoor unit reports the
+        # whole outdoor unit.
+        'energy_run_kwh':      power_w,
         '_byte12':             c[12] if len(c) > 12 else None,
     }
-    _LOG.info(
+    _LOG.debug(
         'airconStat decoded: power=%s mode=%s fan=%s target=%.1f '
         'indoor=%s outdoor=%s vane_ud=%s vane_lr=%s error=%s',
         result['power'], result['mode'], result['fan'], result['target_temperature'],
         result['current_temperature'], result['outdoor_temperature'],
-        result['vane_vertical'], result['vane_horizontal'], result['error'],
+        result['vane_vertical'], result['vane_horizontal'], result['error_code'],
     )
     return result
 
@@ -494,21 +492,56 @@ def _parse_value_segment(vals: list[int]) -> tuple[float | None, float | None, f
 
 
 def normalize_status(raw: dict[str, Any]) -> dict[str, Any]:
+    """Decoded unit state of a getAirconStat answer ({} without a state blob)."""
     contents     = raw.get('contents', raw)
     aircon_stat  = contents.get('airconStat')
     if not aircon_stat:
         return {}
-    state = _parse_aircon_stat(aircon_stat)
-    state['aircon_id']         = contents.get('airconId', '')
-    state['led']               = bool(contents.get('ledStat', 0))
-    state['auto_heating']      = bool(contents.get('autoHeating', 0))
-    state['firmware_wireless'] = _section_ver(contents.get('wireless')) or None
-    state['firmware_mcu']      = _section_ver(contents.get('mcu')) or None
-    state['timezone']          = contents.get('timezone')
-    state['remote_list']       = contents.get('remoteList', [])
-    state['num_accounts']      = contents.get('numOfAccount', 0)
-    state['updated_by']        = contents.get('updatedBy')
-    return state
+    return _parse_aircon_stat(aircon_stat)
+
+
+def extract_info(raw: dict[str, Any]) -> dict[str, Any]:
+    """Module-level fields of a getAirconStat answer (diagnostics, not unit state)."""
+    contents = raw.get('contents', raw)
+    fw = extract_firmware(raw)
+    return {
+        'aircon_id': contents.get('airconId', ''),
+        'firm_type': fw['firm_type'],
+        'wireless': fw['wireless'],
+        'mcu': fw['mcu'],
+        'led': bool(contents.get('ledStat', 0)),
+        'auto_heating': bool(contents.get('autoHeating', 0)),
+        'timezone': contents.get('timezone'),
+        'remote_list': contents.get('remoteList') or [],
+        'num_accounts': contents.get('numOfAccount', 0),
+        'updated_by': contents.get('updatedBy'),
+    }
+
+
+def _hex(data: Any) -> str:
+    return ' '.join(f'{b:02X}' for b in data)
+
+
+def debug_blob(aircon_stat_b64: str) -> dict[str, Any]:
+    """Byte-level view of a state blob for the raw debug topic."""
+    try:
+        arr = list(base64.b64decode(aircon_stat_b64))
+    except Exception as exc:  # noqa: BLE001 - debug output only
+        return {'error': f'undecodable: {exc}'}
+    out: dict[str, Any] = {'length': len(arr), 'hex': _hex(arr)}
+    if len(arr) >= 22:
+        start = arr[18] * 4 + 21
+        out['block_offset'] = start
+        out['block'] = _hex(arr[start:start + 18])
+        seg = arr[start + 19:len(arr) - 2] if start + 19 < len(arr) - 2 else []
+        out['segments'] = [_hex(seg[i:i + 4]) for i in range(0, len(seg), 4)]
+    return out
+
+
+def debug_command(aircon_stat_b64: str) -> dict[str, str]:
+    """Command and receive halves of a setAirconStat blob (25 bytes each)."""
+    raw = base64.b64decode(aircon_stat_b64)
+    return {'command': _hex(raw[:25]), 'receive': _hex(raw[25:])}
 
 
 # ── Encode ────────────────────────────────────────────────────────────────────
@@ -531,7 +564,7 @@ def build_update(changes: dict[str, Any]) -> dict[str, Any]:
     returned dict before passing to WFRACClient.set_status().
 
     Accepted keys: power, mode, target_temperature, fan,
-                   vane_vertical, vane_horizontal, 3d_auto (alias: entrust)
+                   vane_vertical, vane_horizontal, auto_3d
     """
     _LOG.debug('build_update input: %s', changes)
 
@@ -568,7 +601,6 @@ def build_update(changes: dict[str, Any]) -> dict[str, Any]:
 
     # ── Fan ────────────────────────────────────────────────────────────
     fan = str(changes.get('fan', 'auto')).strip().lower()
-    fan = FAN_ALIASES.get(fan, fan)
     _CMD_FAN = {'auto': 0x0F, 'quiet': 0x08, 'low': 0x09, 'medium': 0x0A, 'high': 0x0E}
     _RCV_FAN = {'auto': 0x07, 'quiet': 0x00, 'low': 0x01, 'medium': 0x02, 'high': 0x06}
     stat[3]   |= _CMD_FAN.get(fan, 0x0F)
@@ -576,7 +608,6 @@ def build_update(changes: dict[str, Any]) -> dict[str, Any]:
 
     # ── Vane up/down ──────────────────────────────────────────────────
     vane_ud = str(changes.get('vane_vertical', 'auto')).strip().lower()
-    vane_ud = VANE_VERTICAL_ALIASES.get(vane_ud, vane_ud)
     # command blob
     _CMD_UD = {
         'auto':     (0xC0, 0x80), 'high':     (0x80, 0x80), 'up_mid':   (0x80, 0x90),
@@ -621,8 +652,8 @@ def build_update(changes: dict[str, Any]) -> dict[str, Any]:
 
     # ── 3D Auto ───────────────────────────────────────────────────────
     # Command byte 12: 0x0C = on, 0x08 = off (0x08 marks the field as set).
-    # Receive byte 12: 0x04 = on. 'entrust' is an alias of '3d_auto'.
-    auto_3d = changes.get('3d_auto', changes.get('entrust'))
+    # Receive byte 12: 0x04 = on.
+    auto_3d = changes.get('auto_3d')
     if auto_3d is not None:
         auto_3d_on = str(auto_3d).strip().lower() in {'true', '1', 'on', 'yes'} if isinstance(auto_3d, str) else bool(auto_3d)
     else:

@@ -1,20 +1,27 @@
-# MHI2MQTT Configuration – copy this file to config.yaml and fill in your values.
+# mqtt4mhi configuration – copy to config.yaml and adjust.
+# Environment variables (see README) override these values.
 
 mqtt:
-  host: "mqtt-broker.local"      # IP/hostname of your MQTT broker
+  host: "mqtt-broker.local"     # required
   port: 1883
-  username: ""              # leave blank if no auth
+  username: ""
   password: ""
-  base_topic: "mqtt4mhi"
+  client_id: "mqtt4mhi"
+  topic_prefix: "mqtt4mhi"
   discovery_prefix: "homeassistant"
+  discovery_mode: "device"      # device | component | "off" (quote it: bare off is a YAML boolean)
   qos: 1
 
 bridge:
-  operator_id: ""           # leave blank to auto-generate on first start
+  operator_id: ""               # blank = generate on first start and persist next to the registry
   poll_interval_seconds: 30
   command_timeout_seconds: 10
-  auto_adopt: true          # auto-enroll discovered devices
-
-discovery:
-  scan_interval_seconds: 60
-  networks: []              # e.g. ["192.168.1.0/24"] – empty = auto-detect
+  persistence_file: "/data/registry.yaml"
+  publish_raw: false            # true = publish <id>/raw for debugging
+  auto_discovery:
+    enabled: true
+    auto_adopt: true            # enroll found devices automatically
+    scan_subnets: []            # e.g. ["192.168.1.0/24"]; empty = detect from local interfaces
+    scan_ports: [51443]
+    connect_timeout_seconds: 1.5
+    rescan_interval_minutes: 30

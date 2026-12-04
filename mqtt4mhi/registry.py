@@ -41,6 +41,10 @@ class RegistryDevice:
     vane_horizontal_cmd: str = ''
     auto_3d_cmd: str = ''
     byte12_legacy: bool = False
+    # Energy: lifetime total accumulated by the bridge from the unit's per-run
+    # counter, and the last run value seen (None = nothing seen yet) (2.0.0).
+    energy_total_kwh: float = 0.0
+    energy_run_last_kwh: float | None = None
 
 
 REGISTRY_SCHEMA_VERSION = 2
@@ -58,15 +62,6 @@ class Registry:
         self._lock = threading.Lock()
         self._devices: dict[str, dict] = {}
         self._path = Path(path)
-        self._mqtt_client = None
-        self._prefix = 'mqtt4mhi'
-
-    def attach(self, mqtt_client, prefix: str) -> None:
-        self._mqtt_client = mqtt_client
-        self._prefix = prefix.rstrip('/')
-
-    def _topic(self, device_id: str) -> str:
-        return f'{self._prefix}/registry/{device_id}/config'
 
     def load(self) -> None:
         if not self._path.exists():
@@ -119,7 +114,6 @@ class Registry:
         with self._lock:
             self._devices[device.id] = data
         self.save()
-        self._publish(device.id, data)
 
     def patch(self, device_id: str, **changes: Any) -> dict:
         with self._lock:
@@ -127,21 +121,9 @@ class Registry:
             entry.update(changes)
             data = dict(entry)
         self.save()
-        self._publish(device_id, data)
         return data
 
     def delete(self, device_id: str) -> None:
         with self._lock:
             self._devices.pop(device_id, None)
         self.save()
-        if self._mqtt_client:
-            self._mqtt_client.publish(self._topic(device_id), payload='', retain=True, qos=1)
-
-    def _publish(self, device_id: str, data: dict) -> None:
-        if self._mqtt_client:
-            self._mqtt_client.publish(
-                self._topic(device_id),
-                payload=yaml.safe_dump(data, sort_keys=False, allow_unicode=True),
-                retain=True,
-                qos=1,
-            )
