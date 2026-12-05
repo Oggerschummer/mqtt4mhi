@@ -968,9 +968,14 @@ class MqttBridge:
         "aws" (account management "aws"). True when the write should be retried.
         """
         if runtime.account_mode == ACCOUNT_AWS:
-            _LOG.warning('setAirconStat refused on %s with result %s (account management "aws")',
-                         runtime.config.id, code)
-            return False
+            # E.g. after a firmware update to V2 (033/222 answers "aws" with
+            # 20). V2 writes work there even when registration is refused.
+            _LOG.warning('setAirconStat refused on %s with result %s (account management "aws"); '
+                         'switching to V2', runtime.config.id, code)
+            if not self._register(runtime, ACCOUNT_V2, force_fallback=True):
+                self._ensure_mac(runtime)
+                self._set_account_mode(runtime, ACCOUNT_V2, True)
+            return True
         if runtime.client.account_mode != ACCOUNT_V2:
             _LOG.warning('setAirconStat refused on %s with result %s in V1 format; switching to V2',
                          runtime.config.id, code)
@@ -993,6 +998,11 @@ class MqttBridge:
         if firmware != stored:
             if any(stored.values()):
                 _LOG.info('Firmware of %s changed: %s -> %s', runtime.config.id, stored, firmware)
+                if runtime.account_mode == ACCOUNT_AWS:
+                    # "aws" was a workaround for the old firmware; after an
+                    # update (e.g. 025/200 -> 033/222, V2) follow the rule again.
+                    _LOG.info('Account management "aws" of %s dropped after firmware change', runtime.config.id)
+                    runtime.account_fallback = False
             self.registry.patch(runtime.config.id, firm_type=firmware['firm_type'],
                                 wireless_ver=firmware['wireless'], mcu_ver=firmware['mcu'])
             self.publish_discovery(runtime)  # sw/hw version in the device block

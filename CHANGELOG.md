@@ -2,6 +2,23 @@
 
 Versioning: `MAJOR.MINOR.PATCH`.
 
+## 2.1.2 – 2026-12-05
+
+### Fixed
+- A unit in account management `aws` stayed there after a firmware update.
+  `WF-RAC-HTTPS` 025/200 updated to 033/222 (account management V2) refuses
+  `operatorId` `"aws"` with result 20, so every write failed. Now:
+  - a firmware change drops `aws` and applies the firmware rule again
+    (V2 for 033/222);
+  - a write refused in `aws` mode switches the unit to V2 and is retried.
+    V2 is kept even when the unit refuses the V2 registration, because
+    033/222 accepts V2 writes without it.
+- Tests for both paths, including a unit updated while the bridge runs.
+  The 025/200 (`aws`) tests are unchanged.
+
+### Changed
+- Docker image tag `mqtt4mhi:2.1.2`.
+
 ## 2.1.1 – 2026-12-05
 
 ### Fixed

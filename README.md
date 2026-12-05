@@ -62,7 +62,7 @@ pip install -r requirements.txt
 services:
   mqtt4mhi:
     build: .
-    image: mqtt4mhi:2.1.1
+    image: mqtt4mhi:2.1.2
     container_name: mqtt4mhi
     restart: unless-stopped
     network_mode: host
@@ -296,6 +296,8 @@ When the format changes (e.g. the firmware is updated in the app while the bridg
 `WF-RAC-HTTPS` 025/200 (seen in December 2026) takes no new accounts: `updateAccountInfo` is refused with result 2 in both formats, even with all four slots free. State can be read with any operator ID (`getAirconStat` answers result 1 with a valid state), and `setAirconStat` is accepted with `operatorId` `"aws"` without registration, but refused (result 2) with the bridge's own ID.
 
 When registration is refused, mqtt4mhi adopts the device anyway with `account_mode` `aws`: reads use the bridge's operator ID, writes use `"aws"` (`apiVer` `"1.0"`). A registered device whose writes are refused and whose re-registration fails switches to `aws` as well. The mode is kept in the registry; deregistering such a device sends no `deleteAccountInfo`.
+
+After a firmware update the unit leaves `aws` and follows the firmware rule again. Updating `WF-RAC-HTTPS` 025/200 to 033/222 (seen in December 2026) switches it to V2: the update removes the app's account and leaves the unit's MAC as the only account; `"aws"` is then refused with result 20, V2 writes are accepted. A write refused in `aws` mode also switches the unit to V2.
 
 ---
 
