@@ -91,3 +91,50 @@ def test_probe_waits_command_timeout_for_the_answer(monkeypatch):
     scan = DeviceDiscovery(DiscoveryConfig(connect_timeout_seconds=1.5), 10)
     assert scan._probe_device_info('10.0.0.1', 51443) == 'AABB'
     assert seen == [(1.5, 10.0)]
+
+
+# ── 2.1.2: leaving "aws" after a firmware update to V2 (033/222) ──────────────
+
+def _update_to_v2(unit, aws_only=False):
+    unit.mcu, unit.wireless, unit.aws_only = '222', '033', aws_only
+    unit.accounts = [MAC]  # the update removes the app account; the MAC remains
+
+
+def _assert_v2_write(unit):
+    write = unit.commands('setAirconStat')[-1]
+    assert (write['apiVer'], write['operatorId'], write.get('opemode')) == ('2.0', MAC, 0)
+
+
+def test_firmware_update_while_running_leaves_aws_for_v2(unit, make_bridge):
+    _aws_unit(unit)
+    br = make_bridge(registry=registry_yaml(account_mode='aws', account_fallback=True))
+    rt = br.devices[MAC]
+    br.poll_device(rt)  # stores 025/200
+    assert rt.account_mode == 'aws'
+    _update_to_v2(unit)
+    br.poll_device(rt)
+    assert rt.account_mode == 'v2' and not rt.account_fallback
+    assert br.registry.get(MAC)['account_mode'] == 'v2'
+    br.apply_changes(rt, {'target_temperature': 23.0})
+    _assert_v2_write(unit)
+    assert unit.c4 == 46
+
+
+def test_aws_write_refused_with_20_recovers_to_v2(unit, make_bridge):
+    _update_to_v2(unit)
+    br = make_bridge(registry=registry_yaml(account_mode='aws', account_fallback=True))
+    rt = br.devices[MAC]
+    br.apply_changes(rt, {'power': True})
+    assert rt.account_mode == 'v2' and unit.sets
+    _assert_v2_write(unit)
+
+
+def test_v2_writes_even_when_registration_is_refused(unit, make_bridge):
+    _update_to_v2(unit, aws_only=True)  # V2 unit that refuses updateAccountInfo
+    br = make_bridge(registry=registry_yaml(account_mode='aws', account_fallback=True))
+    rt = br.devices[MAC]
+    br.apply_changes(rt, {'power': True})
+    assert rt.account_mode == 'v2' and unit.sets
+    _assert_v2_write(unit)
+    br.apply_changes(rt, {'power': False})
+    _assert_v2_write(unit)
