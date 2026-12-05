@@ -46,6 +46,7 @@ from .wfrac import (
     WRITE_REFUSALS,
     WFRACClient,
     account_mode_for,
+    ACCOUNT_AWS,
     build_update,
     debug_blob,
     debug_command,
@@ -600,7 +601,7 @@ class MqttBridge:
         elapsed = time.time() - self.last_discovery_scan
         lost = [rt.config.id for rt in list(self.devices.values())
                 if rt.consecutive_failures >= self._UNREACHABLE_POLLS]
-        if elapsed >= cfg.rescan_interval_minutes * 60:
+        if cfg.rescan_interval_minutes > 0 and elapsed >= cfg.rescan_interval_minutes * 60:
             _LOG.debug('Periodic discovery rescan')
         elif lost and elapsed >= self._EARLY_RESCAN_MIN_SECONDS:
             _LOG.info('Device(s) %s unreachable for %d polls; rescanning for new IPs', lost, self._UNREACHABLE_POLLS)
@@ -755,7 +756,12 @@ class MqttBridge:
         _LOG.info('Enroll %s: firmware=%s account management=%s result=%s%s', aircon_id, firmware,
                   used_mode, code, ' (fallback)' if fallback else '')
         if code != 0:
-            raise ValueError(f'updateAccountInfo refused with result {code}')
+            # The unit takes no new accounts (WF-RAC-HTTPS 025/200: result 2
+            # in V1 and V2). Reading works without one; writes are sent with
+            # operatorId "aws", which such units accept unregistered.
+            _LOG.warning('Enroll %s: updateAccountInfo refused with result %s; adopting without '
+                         'account (account management "aws")', aircon_id, code)
+            used_mode, fallback = ACCOUNT_AWS, True
         merged = self._migrate_identity(
             device_id, aircon_id, self._operator_id,
             mac=mac, account_mode=used_mode, account_fallback=fallback,
@@ -812,6 +818,8 @@ class MqttBridge:
             # Under V2 every client (the official app included) shares the
             # unit's MAC as account; deleting it would log them all out.
             _LOG.info('deregister %s: account management V2, keeping the shared account', device_id)
+        elif entry.get('account_mode') == ACCOUNT_AWS:
+            _LOG.info('deregister %s: no account registered on the unit', device_id)
         elif ip:
             try:
                 cli = WFRACClient(ip, int(entry.get('port', 51443)), aircon_id,
@@ -954,13 +962,27 @@ class MqttBridge:
         return True
 
     def _recover_write(self, runtime: DeviceRuntime, code: int | None) -> bool:
-        """setAirconStat was refused (2/20): switch V1 -> V2 once, or register again."""
+        """setAirconStat was refused (2/20): switch V1 -> V2 once, or register again.
+
+        When the unit takes no registration at all, fall back to operatorId
+        "aws" (account management "aws"). True when the write should be retried.
+        """
+        if runtime.account_mode == ACCOUNT_AWS:
+            _LOG.warning('setAirconStat refused on %s with result %s (account management "aws")',
+                         runtime.config.id, code)
+            return False
         if runtime.client.account_mode != ACCOUNT_V2:
             _LOG.warning('setAirconStat refused on %s with result %s in V1 format; switching to V2',
                          runtime.config.id, code)
-            return self._register(runtime, ACCOUNT_V2, force_fallback=True)
-        _LOG.warning('setAirconStat refused on %s with result %s; registering again', runtime.config.id, code)
-        return self._register(runtime, ACCOUNT_V2, force_fallback=runtime.account_fallback)
+            ok = self._register(runtime, ACCOUNT_V2, force_fallback=True)
+        else:
+            _LOG.warning('setAirconStat refused on %s with result %s; registering again', runtime.config.id, code)
+            ok = self._register(runtime, ACCOUNT_V2, force_fallback=runtime.account_fallback)
+        if ok:
+            return True
+        _LOG.warning('Registration refused on %s; sending writes with operatorId "aws"', runtime.config.id)
+        self._set_account_mode(runtime, ACCOUNT_AWS, True)
+        return True
 
     def _follow_firmware(self, runtime: DeviceRuntime, raw: dict[str, Any], state: dict[str, Any]) -> None:
         """Track firmware; (re-)register when the account format it calls for changes."""

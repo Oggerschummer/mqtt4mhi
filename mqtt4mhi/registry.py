@@ -29,7 +29,7 @@ class RegistryDevice:
     # Account management V2 (since 1.1.0). Entries written by 1.0.0 lack these
     # and load with the defaults; schema_version 1 marks them for migration.
     mac: str = ''
-    account_mode: str = ''          # '' = not determined yet, 'v1' or 'v2'
+    account_mode: str = ''          # '' = not determined yet, 'v1', 'v2' or 'aws' (no account)
     account_fallback: bool = False  # True once registration only worked in the other format
     firm_type: str = ''
     wireless_ver: str = ''
