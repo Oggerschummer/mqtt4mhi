@@ -16,7 +16,7 @@ full transparency and proper attribution.
 | 4 | [jeatheak/Mitsubishi-WF-RAC-Integration](https://github.com/jeatheak/Mitsubishi-WF-RAC-Integration) — *MIT licence* | Home Assistant custom component. `rac_parser.py` is referenced as the canonical encoding reference for `airconStatCmd`/`airconStatRecv` byte construction. |
 | 5 | [KRomstedt/wfrac](https://github.com/KRomstedt/wfrac) | HA custom component. Referenced for `setAirconStat` contents field naming (`airconId`, `airconStatCmd`, `airconStatRecv`) and HTTPS-on-51443 transport confirmation. |
 | 6 | [d4rkd0s/WF-RAC](https://github.com/d4rkd0s/WF-RAC) | Node-RED flows. Additional confirmation of JSON payload structure and enrollment flow. |
-| 6a | [blues-sechseck/Mitsubishi-WF-RAC-Integration](https://github.com/blues-sechseck/Mitsubishi-WF-RAC-Integration) — `docs/wf-rac-module-reference.md` | Account management V2 (November 2026 firmware): V2 envelope for write commands, firmware rule for choosing V1/V2, result codes 2/20, no `deleteAccountInfo` under V2. Basis for the 1.1.0 changes. |
+| 6a | [blues-sechseck/Mitsubishi-WF-RAC-Integration](https://github.com/blues-sechseck/Mitsubishi-WF-RAC-Integration) — `docs/wf-rac-module-reference.md` | Account management V2: V2 envelope for write commands, firmware rule for choosing V1/V2, result codes 2/20, no `deleteAccountInfo` under V2; `operatorId` `"aws"` accepted unregistered on `WF-RAC-HTTPS` 025. |
 | 6b | [blues-sechseck/pywfrac](https://github.com/blues-sechseck/pywfrac) | Protocol library of the above; confirmed that `opemode` is a top-level request field and the registration fallback on result 10/20. |
 
 ---

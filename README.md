@@ -14,7 +14,7 @@ MQTT bridge for **Mitsubishi Heavy Industries WF-RAC** Wi-Fi adapters.
 - One retained JSON state per device, published only when it changes.
 - Commands as JSON (`<id>/set`) or per field (`<id>/set/<field>`), validated before they are sent.
 - Home Assistant MQTT discovery: one message per device (default) or per entity.
-- Supports the WF-RAC module firmware with account management V2 (November 2026 and later).
+- Account management V1, V2 and units without accounts (`aws`), chosen per device.
 - Lifetime energy total accumulated from the unit's per-run counter.
 - Bridge management over MQTT (`bridge/request/...`) with responses.
 - Optional raw debug topic with the undecoded device answer and the last command bytes.
@@ -226,7 +226,7 @@ Publish to `bridge/request/<action>`; the answer arrives on `bridge/response/<ac
 | `adopt` | id | Adopt a device (enrolls it if it is not registered yet) |
 | `unlink` | id | Stop polling and remove its discovery entities; keep the registry entry |
 | `relink` | id | Resume an unlinked device |
-| `deregister` | id | Forget a device: unregister (V1 only), clear its retained topics, delete it from the registry |
+| `deregister` | id | Forget a device: unregister (`v1` only), clear its retained topics, delete it from the registry |
 
 ```bash
 mosquitto_pub -t "mqtt4mhi/bridge/request/scan" -m ""
@@ -267,7 +267,7 @@ Entities per air conditioner (all read `<id>/state` or `<id>/info` through value
 
 The bridge is announced as its own device (`mqtt4mhi_bridge_<client_id>`) with a connectivity sensor, its version and a *Scan for devices* button; every air conditioner names it as `via_device`.
 
-openHAB: the Home Assistant binding documents support for both layouts. If no thing appears in the inbox with `device`, use `component`. Things created from the 1.x discovery have to be removed and added again from the inbox.
+openHAB: the Home Assistant binding supports both layouts. Things created from the 1.x discovery have to be removed and added again from the inbox.
 
 ---
 
@@ -277,27 +277,31 @@ Known devices are stored in `BRIDGE_PERSISTENCE_FILE` (default `/data/registry.y
 
 ---
 
-## Firmware and account management V2
+## Account management
 
-Since 30 November 2026 the Smart M-Air app offers new WF-RAC module firmware (`WF-RAC` 010/142, `WF-RAC-HTTPS` 033/222, `WCBN4612L` 054/999). It uses **account management V2**: state can still be read with the old request format, but every write is refused (`result` 20, or 2 on `WF-RAC-HTTPS`). The update cannot be undone.
+Write commands need an account format that matches the unit's firmware. mqtt4mhi picks it per device and stores it in the registry (`account_mode`, also in `<id>/info`):
 
-Under V2 the three write commands (`setAirconStat`, `updateAccountInfo`, `deleteAccountInfo`) are sent with `apiVer` `"2.0"` and the unit's MAC as `operatorId`/`accountId`; `setAirconStat` also carries `"opemode": 0`. Reads stay at `apiVer` `"1.0"` with the bridge's own operator ID.
+| Mode | Firmware (examples) | Writes | Registration |
+|---|---|---|---|
+| `v1` | older firmware | `apiVer` `"1.0"`, bridge's operator ID | bridge's operator ID |
+| `v2` | `WF-RAC` 010/142, `WF-RAC-HTTPS` 033/222, `WCBN4612L` 054/999 | `apiVer` `"2.0"`, unit's MAC as `operatorId`, `"opemode": 0` | unit's MAC (shared by all clients) |
+| `aws` | `WF-RAC-HTTPS` 025/200 | `apiVer` `"1.0"`, `operatorId` `"aws"` | none (refused by the unit) |
 
-mqtt4mhi picks the format per device on every poll, the same way the official app does, from the versions in the `getAirconStat` answer:
+Reads always use `apiVer` `"1.0"` and the bridge's operator ID.
+
+Selection, from the versions in the `getAirconStat` answer:
 
 - model 3 (ZT series): V2 from wireless version 40;
-- all other models: V2 for MCU version 140–199 or 220–299;
+- other models: V2 for MCU version 140–199 or 220–299;
 - otherwise V1.
 
-When the format changes (e.g. the firmware is updated in the app while the bridge runs), the device is registered again right away. If a registration is refused with result 10/20, or a write with result 2/20, the other format is tried once; if it works, the device stays on it (`account_fallback`). Under V2 all clients, the official app included, share one account, so **deregistering a V2 device does not send `deleteAccountInfo`**. The detected firmware and format are part of `<id>/info`.
+Fallbacks:
 
-### Units without accounts (`aws`)
+- Registration refused with result 10/20, or a write refused with 2/20: the other format is tried once and kept if it works (`account_fallback`).
+- Registration refused when the device is enrolled: it is adopted in `aws` mode. A write refused after a failed re-registration also switches it to `aws`.
+- In `aws` mode, a firmware change switches the device back to the firmware rule; a refused write switches it to V2.
 
-`WF-RAC-HTTPS` 025/200 (seen in December 2026) takes no new accounts: `updateAccountInfo` is refused with result 2 in both formats, even with all four slots free. State can be read with any operator ID (`getAirconStat` answers result 1 with a valid state), and `setAirconStat` is accepted with `operatorId` `"aws"` without registration, but refused (result 2) with the bridge's own ID.
-
-When registration is refused, mqtt4mhi adopts the device anyway with `account_mode` `aws`: reads use the bridge's operator ID, writes use `"aws"` (`apiVer` `"1.0"`). A registered device whose writes are refused and whose re-registration fails switches to `aws` as well. The mode is kept in the registry; deregistering such a device sends no `deleteAccountInfo`.
-
-After a firmware update the unit leaves `aws` and follows the firmware rule again. Updating `WF-RAC-HTTPS` 025/200 to 033/222 (seen in December 2026) switches it to V2: the update removes the app's account and leaves the unit's MAC as the only account; `"aws"` is then refused with result 20, V2 writes are accepted. A write refused in `aws` mode also switches the unit to V2.
+Firmware updates are done in the Smart M-Air app and cannot be undone. Deregistering a `v2` or `aws` device sends no `deleteAccountInfo`.
 
 ---
 
@@ -310,7 +314,7 @@ After a firmware update the unit leaves `aws` and follows the firmware rule agai
 1. On the first start the bridge removes the retained topics of 1.x once: `state/<field>`, `firmware`, `enroll/result`, `registry/*`, `discovery/state` and the 1.x discovery messages (marker file `.mqtt4mhi-2-topics-migrated` next to the registry).
 2. Consumers that read `state/<field>` topics or wrote to `command`, `ha/climate/...`, `<id>/adopt` etc. have to move to `<id>/state` (JSON), `<id>/set` and `bridge/request/...`.
 3. Things or entities created from the 1.x discovery have to be removed and added again from the new discovery.
-4. Renamed or removed fields: `3d_auto` → `auto_3d`; `power_consumption_w` → `energy_run_kwh` (it always was energy in kWh, not power); `entrust` and the numeric `error` are gone (use `auto_3d` and `error_code`); diagnostics moved to `<id>/info`. The write aliases `powerful`, `down` and `swing` are no longer accepted.
+4. Renamed or removed fields: `3d_auto` → `auto_3d`; `power_consumption_w` → `energy_run_kwh` (energy in kWh); `entrust` and the numeric `error` are gone (use `auto_3d` and `error_code`); diagnostics moved to `<id>/info`. The write aliases `powerful`, `down` and `swing` are no longer accepted.
 5. Config: `MQTT_RETAIN_DISCOVERY` and `DISCOVERY_PROBE_OPERATOR_IDS` are gone (discovery is always retained); new `MQTT_DISCOVERY_MODE`; `BRIDGE_PUBLISH_RAW` now enables the `<id>/raw` topic (YAML key `bridge.publish_raw`).
 
 ### From 1.0.0
@@ -341,7 +345,7 @@ If that fails, check network reachability, `DISCOVERY_SCAN_SUBNETS` and Docker h
 
 ### Commands do not take effect
 
-Check the log for `rejected` (invalid field or value) and for `setAirconStat ... answered result`. If state is read but every command is refused with result 2 or 20, look at `account_mode` in `<id>/info`: the unit probably runs firmware with account management V2, or takes no accounts at all (`aws`); see above. `BRIDGE_PUBLISH_RAW=true` shows the bytes sent and received.
+Check the log for `rejected` (invalid field or value) and for `setAirconStat ... answered result`. If state is read but every command is refused with result 2 or 20, look at `account_mode` in `<id>/info`: see *Account management*. `BRIDGE_PUBLISH_RAW=true` shows the bytes sent and received.
 
 ### Entities do not appear
 
@@ -356,14 +360,14 @@ pip install -r requirements-dev.txt
 python -m pytest
 ```
 
-The tests need neither a broker nor a device: they replace the MQTT client and simulate a WF-RAC module (account formats V1/V2, legacy bus, energy counter). GitHub Actions runs them on every push for Python 3.11–3.13.
+The tests need neither a broker nor a device: they replace the MQTT client and simulate a WF-RAC module (account modes V1/V2/`aws`, firmware updates, legacy bus, energy counter). GitHub Actions runs them on every push for Python 3.11–3.13.
 
 ---
 
 ## Security notes
 
 - WF-RAC devices use self-signed TLS certificates on port `51443`, so certificate verification is disabled for device communication.
-- Under account management V2 the unit's MAC (visible on the network) is the account; it is not an access control.
+- Under account management V2 the unit's MAC (visible on the network) is the account; in `aws` mode no account is needed. Neither is an access control: anyone on the network can control the units.
 - Keep MQTT credentials in environment variables or an uncommitted config file.
 
 ---
