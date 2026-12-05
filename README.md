@@ -62,7 +62,7 @@ pip install -r requirements.txt
 services:
   mqtt4mhi:
     build: .
-    image: mqtt4mhi:2.1.0
+    image: mqtt4mhi:2.1.1
     container_name: mqtt4mhi
     restart: unless-stopped
     network_mode: host
@@ -126,8 +126,8 @@ Environment variables override YAML values when both are present.
 | `DISCOVERY_AUTO_ADOPT` | `bridge.auto_discovery.auto_adopt` | `true` | Enroll found devices automatically |
 | `DISCOVERY_SCAN_SUBNETS` | `bridge.auto_discovery.scan_subnets` | `192.168.0.0/24,192.168.1.0/24` | Subnets to scan |
 | `DISCOVERY_SCAN_PORTS` | `bridge.auto_discovery.scan_ports` | `51443` | Ports to probe |
-| `DISCOVERY_CONNECT_TIMEOUT` | `bridge.auto_discovery.connect_timeout_seconds` | `1.5` | TCP connect timeout |
-| `DISCOVERY_RESCAN_INTERVAL` | `bridge.auto_discovery.rescan_interval_minutes` | `30` | Minutes between scans |
+| `DISCOVERY_CONNECT_TIMEOUT` | `bridge.auto_discovery.connect_timeout_seconds` | `1.5` | TCP connect timeout of the scan; the answer to the `getDeviceInfo` probe may take up to `BRIDGE_COMMAND_TIMEOUT` |
+| `DISCOVERY_RESCAN_INTERVAL` | `bridge.auto_discovery.rescan_interval_minutes` | `30` | Minutes between scans; `0` disables periodic scans (the early rescan for unreachable devices stays) |
 
 ---
 
@@ -193,7 +193,7 @@ On a multi-split every running indoor unit reports the whole outdoor unit's ener
 
 ### `<id>/info`
 
-Diagnostics that change rarely: `aircon_id`, `ip`, `port`, `mac`, `model`, `model_nr`, `firm_type`, `wireless`, `mcu`, `account_mode` (`v1`/`v2`), `account_fallback`, `byte12_legacy`, `vacant`, `led`, `auto_heating`, `timezone`, `remote_list`, `num_accounts`, `updated_by`.
+Diagnostics that change rarely: `aircon_id`, `ip`, `port`, `mac`, `model`, `model_nr`, `firm_type`, `wireless`, `mcu`, `account_mode` (`v1`/`v2`/`aws`), `account_fallback`, `byte12_legacy`, `vacant`, `led`, `auto_heating`, `timezone`, `remote_list`, `num_accounts`, `updated_by`.
 
 ### Commands
 
@@ -291,6 +291,12 @@ mqtt4mhi picks the format per device on every poll, the same way the official ap
 
 When the format changes (e.g. the firmware is updated in the app while the bridge runs), the device is registered again right away. If a registration is refused with result 10/20, or a write with result 2/20, the other format is tried once; if it works, the device stays on it (`account_fallback`). Under V2 all clients, the official app included, share one account, so **deregistering a V2 device does not send `deleteAccountInfo`**. The detected firmware and format are part of `<id>/info`.
 
+### Units without accounts (`aws`)
+
+`WF-RAC-HTTPS` 025/200 (seen in December 2026) takes no new accounts: `updateAccountInfo` is refused with result 2 in both formats, even with all four slots free. State can be read with any operator ID (`getAirconStat` answers result 1 with a valid state), and `setAirconStat` is accepted with `operatorId` `"aws"` without registration, but refused (result 2) with the bridge's own ID.
+
+When registration is refused, mqtt4mhi adopts the device anyway with `account_mode` `aws`: reads use the bridge's operator ID, writes use `"aws"` (`apiVer` `"1.0"`). A registered device whose writes are refused and whose re-registration fails switches to `aws` as well. The mode is kept in the registry; deregistering such a device sends no `deleteAccountInfo`.
+
 ---
 
 ## Upgrading
@@ -333,7 +339,7 @@ If that fails, check network reachability, `DISCOVERY_SCAN_SUBNETS` and Docker h
 
 ### Commands do not take effect
 
-Check the log for `rejected` (invalid field or value) and for `setAirconStat ... answered result`. If state is read but every command is refused with result 2 or 20, look at `account_mode` in `<id>/info`: the unit probably runs firmware with account management V2; see above. `BRIDGE_PUBLISH_RAW=true` shows the bytes sent and received.
+Check the log for `rejected` (invalid field or value) and for `setAirconStat ... answered result`. If state is read but every command is refused with result 2 or 20, look at `account_mode` in `<id>/info`: the unit probably runs firmware with account management V2, or takes no accounts at all (`aws`); see above. `BRIDGE_PUBLISH_RAW=true` shows the bytes sent and received.
 
 ### Entities do not appear
 

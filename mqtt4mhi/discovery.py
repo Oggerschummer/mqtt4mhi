@@ -143,8 +143,12 @@ class DeviceDiscovery:
         for proto in ('https', 'http'):
             url = f'{proto}://{host}:{port}/beaver/command/getDeviceInfo'
             try:
+                # Connect fast (port already known open), but give the module
+                # the normal command timeout to answer: WF-RAC-HTTPS 025/200
+                # needs more than the 1.5 s connect timeout.
                 resp = requests.post(url, json=body,
-                                     timeout=self.cfg.connect_timeout_seconds,
+                                     timeout=(self.cfg.connect_timeout_seconds,
+                                              max(float(self.timeout), self.cfg.connect_timeout_seconds)),
                                      verify=False, allow_redirects=False)
                 data = resp.json()
                 return data.get('contents', {}).get('airconId', '')

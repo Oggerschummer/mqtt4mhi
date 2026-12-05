@@ -2,6 +2,26 @@
 
 Versioning: `MAJOR.MINOR.PATCH`.
 
+## 2.1.1 – 2026-12-05
+
+### Fixed
+- Network scan found no units on `WF-RAC-HTTPS` 025/200: the `getDeviceInfo`
+  probe used `DISCOVERY_CONNECT_TIMEOUT` (1.5 s) also as read timeout. The
+  answer may now take up to `BRIDGE_COMMAND_TIMEOUT`.
+- `DISCOVERY_RESCAN_INTERVAL=0` scanned continuously instead of disabling
+  periodic scans.
+- Units that take no account (`updateAccountInfo` result 2 in V1 and V2,
+  seen on `WF-RAC-HTTPS` 025/200) could not be adopted. They are now adopted
+  with account management `aws`: writes use `operatorId` `"aws"`, which these
+  units accept without registration. A registered unit whose writes are
+  refused and whose re-registration fails switches to `aws`.
+- `getAirconStat` answering result 1 with a valid state is logged at debug
+  level instead of a warning on every poll.
+
+### Changed
+- Deregistering a device in `aws` mode sends no `deleteAccountInfo`.
+- Docker image tag `mqtt4mhi:2.1.1`.
+
 ## 2.1.0 – 2026-12-05
 
 ### Changed

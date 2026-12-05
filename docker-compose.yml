@@ -1,7 +1,7 @@
 services:
   mqtt4mhi:
     build: .
-    image: mqtt4mhi:2.1.0
+    image: mqtt4mhi:2.1.1
     container_name: mqtt4mhi
     restart: unless-stopped
     environment:

@@ -102,8 +102,11 @@ def state_blob(c2=0x09, c3=0x07, c4=44, c6=0, c11=0, c12=0x01, energy=1.0, segme
 class FakeUnit:
     """Simulates one WF-RAC module: account formats V1/V2, state, legacy byte 12."""
 
-    def __init__(self, mcu='131', wireless='010', legacy_bus=False, https_refusal=False):
+    def __init__(self, mcu='131', wireless='010', legacy_bus=False, https_refusal=False, aws_only=False):
         self.mcu, self.wireless = mcu, wireless
+        # WF-RAC-HTTPS 025/200: no new accounts (result 2), getAirconStat
+        # result 1 with data, writes only with operatorId "aws".
+        self.aws_only = aws_only
         self.legacy_bus = legacy_bus
         self.https_refusal = https_refusal
         self.c2, self.c3, self.c4, self.c11, self.c12 = 0x09, 0x07, 44, 0, 0x01
@@ -127,11 +130,13 @@ class FakeUnit:
             return {'result': 0, 'contents': {'airconId': MAC, 'macAddress': MAC}}
         if cmd == 'getAirconStat':
             assert body['apiVer'] == '1.0'
-            return {'result': 0, 'contents': {
+            return {'result': 1 if self.aws_only else 0, 'contents': {
                 'airconId': MAC,
                 'airconStat': state_blob(self.c2, self.c3, self.c4, 0, self.c11, self.c12, self.energy),
                 'firmType': 'WF-RAC', 'wireless': {'firmVer': self.wireless}, 'mcu': {'firmVer': self.mcu},
                 'remoteList': list(self.accounts), 'numOfAccount': len(self.accounts), 'updatedBy': 'local'}}
+        if self.aws_only and cmd in ('updateAccountInfo', 'deleteAccountInfo'):
+            return {'result': 2}
         if self.v2 and not (body['apiVer'] == '2.0' and body['operatorId'] == MAC):
             return {'result': 2 if (self.https_refusal and cmd == 'setAirconStat') else 20}
         if not self.v2 and body['apiVer'] != '1.0':
@@ -147,6 +152,9 @@ class FakeUnit:
         if cmd == 'setAirconStat':
             if self.v2:
                 assert body.get('opemode') == 0
+            elif self.aws_only:
+                if body['operatorId'] != 'aws':
+                    return {'result': 2}
             elif body['operatorId'] not in self.accounts:
                 return {'result': 2}
             raw = base64.b64decode(contents['airconStat'])

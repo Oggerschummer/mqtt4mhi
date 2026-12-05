@@ -56,6 +56,10 @@ API_VERSION_V2 = '2.0'
 
 ACCOUNT_V1 = 'v1'
 ACCOUNT_V2 = 'v2'
+# No account on the unit: WF-RAC-HTTPS 025/200 refuses updateAccountInfo
+# (result 2, V1 and V2) and accepts setAirconStat only with operatorId "aws".
+ACCOUNT_AWS = 'aws'
+AWS_OPERATOR_ID = 'aws'
 # Commands that move to the V2 envelope; everything else stays V1.
 V2_COMMANDS = frozenset({'setAirconStat', 'updateAccountInfo', 'deleteAccountInfo'})
 # Registration answers that can mean "wrong account format" (10 = internal error,
@@ -161,6 +165,8 @@ class WFRACClient:
     def _effective_mode(self, account_mode: str | None = None) -> str:
         """The format that can really be sent: V2 needs the MAC to put in it."""
         mode = account_mode or self.account_mode
+        if mode == ACCOUNT_AWS:
+            return ACCOUNT_AWS
         if mode == ACCOUNT_V2 and not self.mac:
             _LOG.warning('Account management V2 requested but MAC unknown; sending V1 format')
             return ACCOUNT_V1
@@ -168,12 +174,19 @@ class WFRACClient:
 
     def _post(self, command: str, contents: dict[str, Any] | None = None,
               account_mode: str | None = None) -> dict[str, Any]:
-        v2 = command in V2_COMMANDS and self._effective_mode(account_mode) == ACCOUNT_V2
+        mode = self._effective_mode(account_mode)
+        v2 = command in V2_COMMANDS and mode == ACCOUNT_V2
+        if v2:
+            operator_id = self.mac
+        elif command == 'setAirconStat' and mode == ACCOUNT_AWS:
+            operator_id = AWS_OPERATOR_ID
+        else:
+            operator_id = self.operator_id
         body: dict[str, Any] = {
             'apiVer': API_VERSION_V2 if v2 else API_VERSION,
             'command': command,
             'deviceId': self.device_id,
-            'operatorId': self.mac if v2 else self.operator_id,
+            'operatorId': operator_id,
             'timestamp': int(time.time()),
         }
         if v2 and command == 'setAirconStat':
@@ -209,8 +222,12 @@ class WFRACClient:
                 result = resp.json()
                 self._method = protocol
                 if result.get('result', 0) != 0:
-                    _LOG.warning('Device non-zero result for %s: code=%s',
-                                 command, result.get('result'))
+                    # WF-RAC-HTTPS answers getAirconStat with result 1 and a
+                    # valid state for every operatorId; not worth a warning.
+                    benign = (command == 'getAirconStat'
+                              and (result.get('contents') or {}).get('airconStat'))
+                    (_LOG.debug if benign else _LOG.warning)(
+                        'Device non-zero result for %s: code=%s', command, result.get('result'))
                 return result
             except requests.exceptions.ConnectionError as exc:
                 _LOG.warning('%s connection error for %s: %s', protocol.upper(), command, exc)
@@ -272,6 +289,8 @@ class WFRACClient:
         other format is accepted the client stays on it.
         """
         first = self._effective_mode()
+        if first == ACCOUNT_AWS:
+            first = ACCOUNT_V1
         result = _result_code(self.update_account(aircon_id, timezone, account_mode=first))
         if result not in FORMAT_REFUSALS:
             return result, first, False
