@@ -1,8 +1,8 @@
 # References & Acknowledgements
 
-mqtt4mhi stands on the shoulders of community reverse-engineering work and
-open-source projects. All upstream sources are listed here in the interest of
-full transparency and proper attribution.
+mqtt4mhi and the openHAB binding `mhi-wfrac` would not have been possible without the
+community projects that decoded the WF-RAC protocol and the behaviour of the modules.
+This page lists every source and what was taken from it.
 
 ---
 
@@ -18,6 +18,18 @@ full transparency and proper attribution.
 | 6 | [d4rkd0s/WF-RAC](https://github.com/d4rkd0s/WF-RAC) | Node-RED flows. Additional confirmation of JSON payload structure and enrollment flow. |
 | 6a | [blues-sechseck/Mitsubishi-WF-RAC-Integration](https://github.com/blues-sechseck/Mitsubishi-WF-RAC-Integration) — `docs/wf-rac-module-reference.md` | Account management V2: V2 envelope for write commands, firmware rule for choosing V1/V2, result codes 2/20, no `deleteAccountInfo` under V2; `operatorId` `"aws"` accepted unregistered on `WF-RAC-HTTPS` 025. |
 | 6b | [blues-sechseck/pywfrac](https://github.com/blues-sechseck/pywfrac) | Protocol library of the above; confirmed that `opemode` is a top-level request field and the registration fallback on result 10/20. |
+
+---
+
+## openHAB binding
+
+The binding (`openhab-binding-mhi-wfrac/`) is a Java port of `mqtt4mhi/wfrac.py` and the
+account handling in `mqtt4mhi/bridge.py`; it uses the WF-RAC sources above through them.
+
+| # | Source | Role |
+|---|--------|------|
+| 6c | [openHAB core 5.2.x](https://github.com/openhab/openhab-core) — *EPL-2.0* | APIs the binding compiles against (thing handlers, bridge, discovery, inbox, storage); jars taken from the [openHAB distribution release](https://github.com/openhab/openhab-distro/releases). |
+| 6d | [Gson](https://github.com/google/gson) — *Apache-2.0* | JSON handling (provided by openHAB at runtime). |
 
 ---
 
@@ -63,4 +75,4 @@ This project is released under the **MIT licence** (see `LICENSE`).
 
 ---
 
-*Last updated: 2026-06-04*
+*Last updated: 2026-12-06*

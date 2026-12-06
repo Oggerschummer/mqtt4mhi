@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<scr:component xmlns:scr="http://www.osgi.org/xmlns/scr/v1.4.0" name="org.openhab.binding.mhiwfrac.handlerfactory"
+	configuration-pid="binding.mhi-wfrac" activate="activate" deactivate="deactivate" init="1">
+	<implementation class="org.openhab.binding.mhiwfrac.internal.MhiWfracHandlerFactory"/>
+	<service>
+		<provide interface="org.openhab.core.thing.binding.ThingHandlerFactory"/>
+	</service>
+	<reference name="timeZoneProvider" interface="org.openhab.core.i18n.TimeZoneProvider" cardinality="1..1"
+		policy="static" parameter="0"/>
+</scr:component>

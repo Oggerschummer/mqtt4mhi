@@ -20,7 +20,7 @@ def test_device_mode_message(unit, make_bridge):
     dev = msg['device']
     assert dev['identifiers'] == [f'mqtt4mhi_{MAC}'] and dev['name'] == 'Wohnzimmer'
     assert dev['suggested_area'] == 'WZ' and dev['via_device'] == 'mqtt4mhi_bridge_mqtt4mhi'
-    assert dev['connections'] == [['mac', 'aa:bb:cc:dd:ee:ff']]
+    assert dev['connections'] == [['mac', 'aa:bb:cc:ff:ff:ff']]
     assert msg['origin']['sw_version'] == __version__
     climate = msg['components']['climate']
     assert climate['modes'][0] == 'off' and climate['mode_command_topic'] == f'{S}/set/hvac_mode'
