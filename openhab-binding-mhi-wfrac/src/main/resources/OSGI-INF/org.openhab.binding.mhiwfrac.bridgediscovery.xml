@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<scr:component xmlns:scr="http://www.osgi.org/xmlns/scr/v1.4.0" name="org.openhab.binding.mhiwfrac.bridgediscovery"
+	configuration-pid="discovery.mhi-wfrac" activate="activate" modified="modified" deactivate="deactivate" init="3">
+	<implementation class="org.openhab.binding.mhiwfrac.internal.discovery.MhiWfracBridgeDiscoveryService"/>
+	<service>
+		<provide interface="org.openhab.core.config.discovery.DiscoveryService"/>
+	</service>
+	<reference name="thingRegistry" interface="org.openhab.core.thing.ThingRegistry" cardinality="1..1"
+		policy="static" parameter="0"/>
+	<reference name="inbox" interface="org.openhab.core.config.discovery.inbox.Inbox" cardinality="1..1"
+		policy="static" parameter="1"/>
+	<reference name="storageService" interface="org.openhab.core.storage.StorageService" cardinality="1..1"
+		policy="static" parameter="2"/>
+</scr:component>

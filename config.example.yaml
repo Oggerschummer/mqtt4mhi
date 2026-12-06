@@ -1,5 +1,5 @@
 # mqtt4mhi configuration – copy to config.yaml and adjust.
-# Environment variables (see README) override these values.
+# Environment variables (see docs/mqtt4mhi-setup.md) override these values.
 
 mqtt:
   host: "mqtt-broker.local"     # required
@@ -21,7 +21,7 @@ bridge:
   auto_discovery:
     enabled: true
     auto_adopt: true            # enroll found devices automatically
-    scan_subnets: []            # e.g. ["192.168.1.0/24"]; empty = detect from local interfaces
+    scan_subnets: []            # e.g. ["192.168.1.0/24"]; empty = default 192.168.0.0/24 and 192.168.1.0/24
     scan_ports: [51443]
     connect_timeout_seconds: 1.5
     rescan_interval_minutes: 30
