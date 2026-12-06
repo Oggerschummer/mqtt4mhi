@@ -24,3 +24,7 @@ rewrite_repo_history.sh
 output/
 *.zip
 *.sh
+
+# openHAB binding: keep its build script, ignore downloaded API jars
+!openhab-binding-mhi-wfrac/build.sh
+openhab-binding-mhi-wfrac/.lib/

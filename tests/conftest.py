@@ -34,7 +34,7 @@ from mqtt4mhi import bridge as bridge_mod  # noqa: E402
 from mqtt4mhi import wfrac  # noqa: E402
 from mqtt4mhi.config import load_config  # noqa: E402
 
-MAC = 'AABBCCDDEEFF'
+MAC = 'AABBCCFFFFFF'
 
 
 class _Info:

@@ -106,20 +106,20 @@ def test_account_mode_rule(model, fw, expected):
 
 def test_v2_envelope_only_for_write_commands(unit):
     unit.mcu = '142'
-    client = W.WFRACClient('10.0.0.5', 51443, 'dev', 'own-uuid', 5, account_mode='v2', mac='AABBCCDDEEFF')
+    client = W.WFRACClient('10.0.0.5', 51443, 'dev', 'own-uuid', 5, account_mode='v2', mac='AABBCCFFFFFF')
     client.get_status()
-    client.set_status({'airconId': 'AABBCCDDEEFF', 'airconStat': W.build_update({'power': True})['airconStat']})
+    client.set_status({'airconId': 'AABBCCFFFFFF', 'airconStat': W.build_update({'power': True})['airconStat']})
     read, write = unit.log[0], unit.log[1]
     assert (read['apiVer'], read['operatorId']) == ('1.0', 'own-uuid')
-    assert (write['apiVer'], write['operatorId'], write['opemode']) == ('2.0', 'AABBCCDDEEFF', 0)
+    assert (write['apiVer'], write['operatorId'], write['opemode']) == ('2.0', 'AABBCCFFFFFF', 0)
 
 
 def test_registration_falls_back_to_other_format(unit):
     unit.mcu = '142'  # unit wants V2, client starts in V1
-    client = W.WFRACClient('10.0.0.5', 51443, 'dev', 'own-uuid', 5, mac='AABBCCDDEEFF')
-    code, mode, fallback = client.register('AABBCCDDEEFF')
+    client = W.WFRACClient('10.0.0.5', 51443, 'dev', 'own-uuid', 5, mac='AABBCCFFFFFF')
+    code, mode, fallback = client.register('AABBCCFFFFFF')
     assert (code, mode, fallback) == (0, 'v2', True)
-    assert 'AABBCCDDEEFF' in unit.accounts
+    assert 'AABBCCFFFFFF' in unit.accounts
 
 
 def test_requests_are_serialised_and_sessions_closed(unit, monkeypatch):

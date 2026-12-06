@@ -2,6 +2,18 @@
 
 Versioning: `MAJOR.MINOR.PATCH`.
 
+## Unreleased
+
+### Added
+- Native openHAB binding `mhi-wfrac` 1.0.0 in `openhab-binding-mhi-wfrac/` (bridge with
+  network scan and defaults, aircon things), versioned separately; see its
+  [CHANGELOG](openhab-binding-mhi-wfrac/CHANGELOG.md). mqtt4mhi itself is unchanged.
+- Acknowledgements of the community projects that decoded the WF-RAC protocol.
+- CI: current action versions; release workflow that attaches the binding jar to
+  releases tagged `mhi-wfrac-<version>`.
+- Documentation reorganised: short README, guides in `docs/` (setup, usage, devices and
+  firmware, troubleshooting, development).
+
 ## 2.1.2 – 2026-12-05
 
 ### Fixed
@@ -33,7 +45,7 @@ Versioning: `MAJOR.MINOR.PATCH`.
 
 ## 2.0.0 – 2026-12-05
 
-Breaking: new MQTT interface and discovery. See README, *Upgrading from 1.x to 2.0*.
+Breaking: new MQTT interface and discovery. See [Updating from 1.x to 2.0](docs/mqtt4mhi-setup.md#from-1x-to-20).
 
 ### Changed
 - One retained JSON document per device on `<id>/state`; diagnostics on
