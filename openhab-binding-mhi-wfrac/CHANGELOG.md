@@ -2,7 +2,7 @@
 
 Versioning: `MAJOR.MINOR.PATCH`.
 
-## 1.1.0 – unreleased
+## 1.1.0 – 2026-12-10
 
 ### Added
 - Discovery by mDNS announcements (`_beaver._tcp.local.`), the new default: units and new
