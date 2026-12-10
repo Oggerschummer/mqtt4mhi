@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1e88e5"/>
+      <stop offset="1" stop-color="#00acc1"/>
+    </linearGradient>
+  </defs>
+  <!-- tile -->
+  <rect x="8" y="8" width="240" height="240" rx="52" fill="url(#bg)"/>
+
+  <!-- Wi-Fi arcs -->
+  <g fill="none" stroke="#ffffff" stroke-linecap="round" stroke-width="11">
+    <path d="M98 66 a42 42 0 0 1 60 0"/>
+    <path d="M78 46 a70 70 0 0 1 100 0" opacity="0.75"/>
+  </g>
+  <circle cx="128" cy="86" r="8" fill="#ffffff"/>
+
+  <!-- indoor unit -->
+  <rect x="40" y="106" width="176" height="62" rx="18" fill="#ffffff"/>
+  <rect x="58" y="146" width="140" height="8" rx="4" fill="#90caf9"/>
+  <circle cx="194" cy="124" r="5" fill="#43a047"/>
+  <text x="128" y="139" text-anchor="middle" font-family="Helvetica Neue, Helvetica, Arial, sans-serif"
+        font-size="30" font-weight="800" letter-spacing="4" fill="#1e88e5">MHI</text>
+
+  <!-- airflow -->
+  <g fill="none" stroke="#e3f2fd" stroke-linecap="round" stroke-width="9">
+    <path d="M78 188 q10 12 0 24 q-10 12 0 24"/>
+    <path d="M128 188 q10 12 0 24 q-10 12 0 24"/>
+    <path d="M178 188 q10 12 0 24 q-10 12 0 24"/>
+  </g>
+</svg>
