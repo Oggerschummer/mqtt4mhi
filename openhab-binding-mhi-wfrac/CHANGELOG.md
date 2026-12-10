@@ -2,6 +2,15 @@
 
 Versioning: `MAJOR.MINOR.PATCH`.
 
+## Unreleased
+
+### Fixed
+- A scan that was still queued when the bridge was disabled, removed or changed could register the
+  mDNS listener again; the listener and its thread then stayed until openHAB restarted.
+- If the bridge went ONLINE while an air conditioner was initialising, the unit could be polled by
+  two jobs, one of which was never stopped. Polling also no longer starts again after a thing is
+  disposed.
+
 ## 1.1.0 – 2026-12-10
 
 ### Added

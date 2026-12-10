@@ -70,6 +70,11 @@ public class MhiWfracHandler extends BaseThingHandler {
 
     private volatile WfracDevice device;
     private volatile ScheduledFuture<?> pollJob;
+    /**
+     * Set by {@link #dispose()}: a {@link #restart()} that arrives late (from the bridge or an IP change)
+     * must not start polling again.
+     */
+    private volatile boolean disposed;
     private ScheduledFuture<?> commandJob;
     private Changes pending;
 
@@ -80,12 +85,16 @@ public class MhiWfracHandler extends BaseThingHandler {
 
     @Override
     public void initialize() {
+        disposed = false;
         updateStatus(ThingStatus.UNKNOWN);
-        start();
+        // restart, not start: once UNKNOWN is set, the bridge may already have started polling
+        // (bridgeStatusChanged); a plain start would leave that job running beside the new one
+        restart();
     }
 
     @Override
     public void dispose() {
+        disposed = true;
         stop();
     }
 
@@ -124,6 +133,9 @@ public class MhiWfracHandler extends BaseThingHandler {
     }
 
     private synchronized void start() {
+        if (disposed) {
+            return;
+        }
         MhiWfracConfiguration cfg = getConfigAs(MhiWfracConfiguration.class);
         if (cfg.host == null || cfg.host.isBlank()) {
             updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR, "host is not set");

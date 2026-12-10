@@ -73,6 +73,11 @@ public class MhiWfracAirconDiscoveryService
     private volatile ExecutorService mdnsExecutor;
     /** Until this time (ms), announcements are probed even if probed a moment ago (set by a query). */
     private volatile long forceUntil;
+    /**
+     * Set by {@link #dispose()}. A scan queued before (manual scan, {@link #scanSoon()}) may still run
+     * afterwards; it must not register the mDNS listener again or report results.
+     */
+    private volatile boolean disposed;
 
     public MhiWfracAirconDiscoveryService() {
         super(MhiWfracBridgeHandler.class, Set.of(THING_TYPE_AIRCON), SCAN_TIMEOUT_S, true);
@@ -106,6 +111,9 @@ public class MhiWfracAirconDiscoveryService
 
     /** Looks for units in a few seconds (bridge ONLINE, settings changed); repeated calls are combined. */
     public void scanSoon() {
+        if (disposed) {
+            return;
+        }
         ScheduledFuture<?> job = soonJob;
         if (job == null || job.isDone()) {
             soonJob = scheduler.schedule(this::scanLogged, SCAN_SOON_DELAY_S, TimeUnit.SECONDS);
@@ -148,6 +156,7 @@ public class MhiWfracAirconDiscoveryService
 
     @Override
     public void dispose() {
+        disposed = true;
         thingHandler.setDiscoveryService(null);
         ScheduledFuture<?> job = soonJob;
         if (job != null) {
@@ -177,7 +186,10 @@ public class MhiWfracAirconDiscoveryService
         }
     }
 
-    private void scan() {
+    void scan() {
+        if (disposed) {
+            return;
+        }
         if (thingHandler.getBridgeConfig().useMdns) {
             mdnsQuery();
         } else {
@@ -192,7 +204,7 @@ public class MhiWfracAirconDiscoveryService
     // those can take very long, and while they wait they hold the threads other work needs.
 
     private synchronized void startMdns() {
-        if (mdnsListening == null) {
+        if (!disposed && mdnsListening == null) {
             MDNSClient client = thingHandler.getMdnsClient();
             if (mdnsExecutor == null || mdnsExecutor.isShutdown()) {
                 mdnsExecutor = Executors.newSingleThreadExecutor(r -> {
@@ -347,6 +359,9 @@ public class MhiWfracAirconDiscoveryService
     // ── results ──────────────────────────────────────────────────────────────
 
     private void found(NetworkScanner.Found found) {
+        if (disposed) {
+            return; // a probe that finished after dispose()
+        }
         MhiWfracBridgeHandler bridge = thingHandler;
         bridge.unitFound(found);
         ThingUID bridgeUID = bridge.getThing().getUID();
