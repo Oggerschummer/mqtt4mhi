@@ -58,7 +58,7 @@ public class MhiWfracBridgeHandler extends BaseBridgeHandler {
                 NetworkScanner.hostsFor(cfg.scanSubnets);
             } catch (IllegalArgumentException e) {
                 updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR,
-                        "scanSubnets: " + e.getMessage());
+                        MhiWfracHandler.statusText("offline.conf-error-scan-subnets", e.getMessage()));
                 return;
             }
         }

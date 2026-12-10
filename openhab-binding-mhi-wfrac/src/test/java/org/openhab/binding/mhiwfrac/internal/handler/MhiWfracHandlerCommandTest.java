@@ -84,8 +84,7 @@ class MhiWfracHandlerCommandTest {
     @Test
     void setpointIsConvertedRoundedAndClamped() {
         assertEquals(22.5,
-                changes(CH_TARGET_TEMPERATURE, new QuantityType<>(72.5, ImperialUnits.FAHRENHEIT)).targetTemperature,
-                1e-9);
+                changes(CH_TARGET_TEMPERATURE, new QuantityType<>(72.5, ImperialUnits.FAHRENHEIT)).targetTemperature);
         assertEquals(21.0, changes(CH_TARGET_TEMPERATURE, new QuantityType<>(21, SIUnits.CELSIUS)).targetTemperature);
         assertEquals(21.5, changes(CH_TARGET_TEMPERATURE, new DecimalType(21.3)).targetTemperature);
         assertEquals(30.0, changes(CH_TARGET_TEMPERATURE, new DecimalType(35)).targetTemperature);

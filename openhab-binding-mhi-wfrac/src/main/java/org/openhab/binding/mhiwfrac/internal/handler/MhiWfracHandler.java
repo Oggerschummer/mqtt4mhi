@@ -143,13 +143,14 @@ public class MhiWfracHandler extends BaseThingHandler {
         }
         MhiWfracConfiguration cfg = getConfigAs(MhiWfracConfiguration.class);
         if (cfg.host.isBlank()) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR, "host is not set");
+            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR,
+                    "@text/offline.conf-error-host-missing");
             return;
         }
         Bridge bridge = getBridge();
         if (bridge == null) {
             updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR,
-                    "no bridge: select the WF-RAC bridge");
+                    "@text/offline.conf-error-no-bridge");
             return;
         }
         if (!(bridge.getHandler() instanceof MhiWfracBridgeHandler bridgeHandler)
@@ -230,7 +231,7 @@ public class MhiWfracHandler extends BaseThingHandler {
         }
         if (!d.isEnrolled()) {
             updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR,
-                    "enrolment failed: " + e.getMessage());
+                    statusText("offline.comm-error-enrolment-failed", e.getMessage()));
         } else if (d.consecutiveFailures() >= WfracDevice.UNREACHABLE_POLLS) {
             updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR, e.getMessage());
         }
@@ -287,6 +288,15 @@ public class MhiWfracHandler extends BaseThingHandler {
             o.add("last_command", lastCommand);
         }
         return gson.toJson(o);
+    }
+
+    /**
+     * Translatable status description with one argument. openHAB splits the arguments at commas and strips
+     * quotes, so neither may appear inside the argument.
+     */
+    static String statusText(String key, @Nullable String arg) {
+        String a = arg == null ? "" : arg.replace(',', ';').replace('"', '\'');
+        return "@text/" + key + " [\"" + a + "\"]";
     }
 
     private static State temperature(@Nullable Double v) {
