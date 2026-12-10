@@ -14,6 +14,10 @@ Versioning: `MAJOR.MINOR.PATCH`.
   `backgroundScan`, `scanPort`, `connectTimeout`) apply and are shown only with `useMdns` off.
 - Existing bridges switch to mDNS on update; switch it off to keep scanning.
 
+### Fixed
+- A network scan that was cancelled (settings changed, bridge switched to mDNS) never
+  finished: no further scan could start and one of openHAB's discovery threads stayed blocked.
+
 ## 1.0.1 – 2026-12-10
 
 ### Changed
