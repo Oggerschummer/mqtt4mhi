@@ -4,7 +4,10 @@
  */
 package org.openhab.binding.mhiwfrac.internal;
 
+import org.eclipse.jdt.annotation.NonNullByDefault;
+
 /** Configuration of the bridge: discovery (mDNS or network scan) and defaults for its aircon things. */
+@NonNullByDefault
 public class MhiWfracBridgeConfiguration {
     /**
      * Find modules by their mDNS announcements (default). When on, the network scan settings below are not

@@ -12,7 +12,11 @@ import java.util.ArrayList;
 import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+
+import org.eclipse.jdt.annotation.NonNullByDefault;
+import org.eclipse.jdt.annotation.Nullable;
 
 /**
  * Decoding and encoding of the airconStat blob.
@@ -33,6 +37,7 @@ import java.util.Map;
  *   94 10 lo hi  electric value, (hi &lt;&lt; 8 | lo) * 0.25 kWh
  * </pre>
  */
+@NonNullByDefault
 public final class AirconStatCodec {
     public static final double SETPOINT_MIN = 18.0;
     public static final double SETPOINT_MAX = 30.0;
@@ -78,7 +83,7 @@ public final class AirconStatCodec {
     // ── decode ──────────────────────────────────────────────────────────────
 
     /** Decodes a state blob; {@code null} if it is too short or malformed. */
-    public static AirconState decode(String airconStatB64) {
+    public static @Nullable AirconState decode(@Nullable String airconStatB64) {
         if (airconStatB64 == null || airconStatB64.isEmpty()) {
             return null;
         }
@@ -386,8 +391,8 @@ public final class AirconStatCodec {
         return arr;
     }
 
-    private static String lower(String v, String dflt) {
-        return v == null ? dflt : v.trim().toLowerCase();
+    private static String lower(@Nullable String v, String dflt) {
+        return v == null ? dflt : v.trim().toLowerCase(Locale.ROOT);
     }
 
     private static int indexOf(String[] arr, String v) {

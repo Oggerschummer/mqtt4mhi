@@ -4,6 +4,8 @@
  */
 package org.openhab.binding.mhiwfrac.internal;
 
+import org.eclipse.jdt.annotation.NonNullByDefault;
+import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.binding.mhiwfrac.internal.handler.MhiWfracBridgeHandler;
 import org.openhab.binding.mhiwfrac.internal.handler.MhiWfracHandler;
 import org.openhab.core.i18n.TimeZoneProvider;
@@ -14,7 +16,6 @@ import org.openhab.core.thing.ThingTypeUID;
 import org.openhab.core.thing.binding.BaseThingHandlerFactory;
 import org.openhab.core.thing.binding.ThingHandler;
 import org.openhab.core.thing.binding.ThingHandlerFactory;
-import org.osgi.service.component.ComponentContext;
 import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.Reference;
@@ -23,6 +24,7 @@ import org.osgi.service.component.annotations.Reference;
  * Creates handlers for the bridge and aircon things.
  */
 @Component(configurationPid = "binding.mhi-wfrac", service = ThingHandlerFactory.class)
+@NonNullByDefault
 public class MhiWfracHandlerFactory extends BaseThingHandlerFactory {
     private final TimeZoneProvider timeZoneProvider;
     private final MDNSClient mdnsClient;
@@ -34,22 +36,12 @@ public class MhiWfracHandlerFactory extends BaseThingHandlerFactory {
     }
 
     @Override
-    protected void activate(ComponentContext componentContext) {
-        super.activate(componentContext);
-    }
-
-    @Override
-    protected void deactivate(ComponentContext componentContext) {
-        super.deactivate(componentContext);
-    }
-
-    @Override
     public boolean supportsThingType(ThingTypeUID thingTypeUID) {
         return MhiWfracBindingConstants.SUPPORTED_THING_TYPES.contains(thingTypeUID);
     }
 
     @Override
-    protected ThingHandler createHandler(Thing thing) {
+    protected @Nullable ThingHandler createHandler(Thing thing) {
         if (MhiWfracBindingConstants.THING_TYPE_BRIDGE.equals(thing.getThingTypeUID()) && thing instanceof Bridge b) {
             return new MhiWfracBridgeHandler(b, mdnsClient);
         }

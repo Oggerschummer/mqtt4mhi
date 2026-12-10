@@ -15,6 +15,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
+import org.eclipse.jdt.annotation.Nullable;
+
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -76,6 +78,14 @@ public final class AllTests {
     }
 
     // ── helpers ──────────────────────────────────────────────────────────────
+
+    /** The value, which must not be null (fails the test otherwise). */
+    static <T> T nn(@Nullable T value, String what) {
+        if (value == null) {
+            throw new AssertionError(what + " is null");
+        }
+        return value;
+    }
 
     static void check(boolean cond, String msg) {
         if (!cond) {
@@ -141,8 +151,7 @@ public final class AllTests {
     }
 
     static void assertV2Write(FakeUnit u) {
-        JsonObject w = u.last("setAirconStat");
-        check(w != null, "no setAirconStat");
+        JsonObject w = nn(u.last("setAirconStat"), "setAirconStat");
         eq("2.0", w.get("apiVer").getAsString(), "apiVer");
         eq(MAC, w.get("operatorId").getAsString(), "operatorId");
         eq(0, w.has("opemode") ? w.get("opemode").getAsInt() : null, "opemode");
@@ -191,20 +200,21 @@ public final class AllTests {
             }
             JsonObject e = exp.getAsJsonObject();
             String ctx = " blob=" + blob;
-            eq(pyValue(e.get("power")), s.power, "power" + ctx);
-            eq(pyValue(e.get("mode")), s.mode, "mode" + ctx);
-            eq(pyValue(e.get("fan")), s.fan, "fan" + ctx);
-            eq(pyValue(e.get("target_temperature")), s.targetTemperature, "target" + ctx);
-            eq(pyValue(e.get("vane_vertical")), s.vaneVertical, "vaneV" + ctx);
-            eq(pyValue(e.get("vane_horizontal")), s.vaneHorizontal, "vaneH" + ctx);
-            eq(pyValue(e.get("auto_3d")), s.auto3d, "3d" + ctx);
-            eq(pyValue(e.get("error_code")), s.errorCode, "error" + ctx);
-            eq(pyValue(e.get("model_nr")), (double) s.modelNr, "model" + ctx);
-            eq(pyValue(e.get("vacant")), s.vacant, "vacant" + ctx);
-            eq(pyValue(e.get("current_temperature")), num(s.indoorTemperature), "indoor" + ctx);
-            eq(pyValue(e.get("outdoor_temperature")), num(s.outdoorTemperature), "outdoor" + ctx);
-            eq(pyValue(e.get("energy_run_kwh")), num(s.energyRunKwh), "energy" + ctx);
-            eq(pyValue(e.get("_byte12")), num(s.byte12), "byte12" + ctx);
+            AirconState st = nn(s, "state");
+            eq(pyValue(e.get("power")), st.power, "power" + ctx);
+            eq(pyValue(e.get("mode")), st.mode, "mode" + ctx);
+            eq(pyValue(e.get("fan")), st.fan, "fan" + ctx);
+            eq(pyValue(e.get("target_temperature")), st.targetTemperature, "target" + ctx);
+            eq(pyValue(e.get("vane_vertical")), st.vaneVertical, "vaneV" + ctx);
+            eq(pyValue(e.get("vane_horizontal")), st.vaneHorizontal, "vaneH" + ctx);
+            eq(pyValue(e.get("auto_3d")), st.auto3d, "3d" + ctx);
+            eq(pyValue(e.get("error_code")), st.errorCode, "error" + ctx);
+            eq(pyValue(e.get("model_nr")), (double) st.modelNr, "model" + ctx);
+            eq(pyValue(e.get("vacant")), st.vacant, "vacant" + ctx);
+            eq(pyValue(e.get("current_temperature")), num(st.indoorTemperature), "indoor" + ctx);
+            eq(pyValue(e.get("outdoor_temperature")), num(st.outdoorTemperature), "outdoor" + ctx);
+            eq(pyValue(e.get("energy_run_kwh")), num(st.energyRunKwh), "energy" + ctx);
+            eq(pyValue(e.get("_byte12")), num(st.byte12), "byte12" + ctx);
             n++;
         }
         check(n > 500, "too few decode vectors: " + n);
@@ -356,7 +366,7 @@ public final class AllTests {
         eq("1.0", w.get("apiVer").getAsString(), "apiVer");
         eq("aws", w.get("operatorId").getAsString(), "operatorId");
         eq(46, u.c4, "c4");
-        eq(23.0, r.state.targetTemperature, "target");
+        eq(23.0, nn(r.state, "state").targetTemperature, "target");
     }
 
     static void v2UnitWritten() throws Exception {
@@ -492,8 +502,8 @@ public final class AllTests {
         d.apply(c); // includes a poll (1st mismatch)
         WfracDevice.PollResult r = d.poll(); // 2nd mismatch -> legacy
         check(d.byte12Legacy(), "legacy detected");
-        eq("left", r.state.vaneHorizontal, "vaneH reported from command");
-        check(r.state.auto3d, "3d reported from command");
+        eq("left", nn(r.state, "state").vaneHorizontal, "vaneH reported from command");
+        check(nn(r.state, "state").auto3d, "3d reported from command");
         Changes t = new Changes();
         t.targetTemperature = 22.0;
         d.apply(t);
@@ -525,8 +535,8 @@ public final class AllTests {
             u.energy = v;
             r = d.poll();
         }
-        eq(2.75, r.energyTotalKwh, "total");
-        eq(0.75, r.state.energyRunKwh, "run");
+        eq(2.75, nn(r, "poll").energyTotalKwh, "total");
+        eq(0.75, nn(nn(r, "poll").state, "state").energyRunKwh, "run");
         WfracDevice d2 = device(u, s); // restart: values from the store
         u.energy = 1.25;
         eq(3.25, d2.poll().energyTotalKwh, "total after restart");
@@ -565,10 +575,10 @@ public final class AllTests {
         c2.targetTemperature = 21.5;
         c.merge(c2);
         WfracDevice.PollResult r = d.apply(c);
-        eq("heat", r.state.mode, "mode kept");
-        check(r.state.power, "power kept");
-        eq("high", r.state.fan, "fan changed");
-        eq(21.5, r.state.targetTemperature, "target changed");
+        eq("heat", nn(r.state, "state").mode, "mode kept");
+        check(nn(r.state, "state").power, "power kept");
+        eq("high", nn(r.state, "state").fan, "fan changed");
+        eq(21.5, nn(r.state, "state").targetTemperature, "target changed");
         eq(1, u.sets.size(), "one write for merged changes");
     }
 

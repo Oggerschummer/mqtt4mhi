@@ -6,8 +6,7 @@
 	<type>binding</type>
 	<name>MHI WF-RAC Binding</name>
 	<description>Local control of Mitsubishi Heavy Industries air conditioners with WF-RAC WiFi module (Smart M-Air),
-		without
-		cloud and without MQTT. Supports module account management V1, V2 and units without accounts.</description>
+		without cloud and without MQTT. Supports module account management V1, V2 and units without accounts.</description>
 	<connection>local</connection>
 
 </addon:addon>

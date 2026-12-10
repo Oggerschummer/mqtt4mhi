@@ -4,6 +4,9 @@
  */
 package org.openhab.binding.mhiwfrac.internal.protocol;
 
+import org.eclipse.jdt.annotation.NonNullByDefault;
+import org.eclipse.jdt.annotation.Nullable;
+
 /**
  * Account management format of a WF-RAC module.
  *
@@ -15,6 +18,7 @@ package org.openhab.binding.mhiwfrac.internal.protocol;
  * operatorId "aws".</li>
  * </ul>
  */
+@NonNullByDefault
 public enum AccountMode {
     V1("v1"),
     V2("v2"),
@@ -31,7 +35,7 @@ public enum AccountMode {
     }
 
     /** Parses a stored id; {@code null} for empty or unknown values (= not determined yet). */
-    public static AccountMode parse(String value) {
+    public static @Nullable AccountMode parse(@Nullable String value) {
         if (value == null) {
             return null;
         }
