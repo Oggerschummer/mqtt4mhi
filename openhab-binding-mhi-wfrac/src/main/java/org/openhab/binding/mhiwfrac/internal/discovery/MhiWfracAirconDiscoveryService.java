@@ -7,11 +7,13 @@ package org.openhab.binding.mhiwfrac.internal.discovery;
 import static org.openhab.binding.mhiwfrac.internal.MhiWfracBindingConstants.*;
 
 import java.net.Inet4Address;
-import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -49,9 +51,9 @@ public class MhiWfracAirconDiscoveryService
         extends AbstractThingHandlerDiscoveryService<@NonNull MhiWfracBridgeHandler> {
     private static final int SCAN_TIMEOUT_S = 120;
     private static final int SCAN_SOON_DELAY_S = 10;
-    /** How long an mDNS query waits for answers. */
-    private static final Duration MDNS_QUERY_TIMEOUT = Duration.ofSeconds(5);
-    /** How long jmDNS may take to resolve an announced service. */
+    /** After a query, answers are probed for this long even if the module was probed a moment ago. */
+    private static final long MDNS_FORCE_MS = TimeUnit.SECONDS.toMillis(30);
+    /** How long jmDNS keeps trying to resolve an announced service (in the background). */
     private static final int MDNS_RESOLVE_TIMEOUT_MS = 3000;
     /** A module announced again within this time is not asked for its device info again. */
     private static final long MDNS_REPROBE_MS = TimeUnit.MINUTES.toMillis(1);
@@ -67,6 +69,10 @@ public class MhiWfracAirconDiscoveryService
     private volatile long lastScan;
     /** mDNS client the listener is registered with, null when not listening. */
     private MDNSClient mdnsListening;
+    /** Runs the probes after mDNS announcements; null when not listening. */
+    private volatile ExecutorService mdnsExecutor;
+    /** Until this time (ms), announcements are probed even if probed a moment ago (set by a query). */
+    private volatile long forceUntil;
 
     public MhiWfracAirconDiscoveryService() {
         super(MhiWfracBridgeHandler.class, Set.of(THING_TYPE_AIRCON), SCAN_TIMEOUT_S, true);
@@ -97,13 +103,13 @@ public class MhiWfracAirconDiscoveryService
     public void scanSoon() {
         ScheduledFuture<?> job = soonJob;
         if (job == null || job.isDone()) {
-            soonJob = scheduler.schedule(this::scan, SCAN_SOON_DELAY_S, TimeUnit.SECONDS);
+            soonJob = scheduler.schedule(this::scanLogged, SCAN_SOON_DELAY_S, TimeUnit.SECONDS);
         }
     }
 
     @Override
     protected void startScan() {
-        scheduler.execute(this::scan);
+        scheduler.execute(this::scanLogged);
     }
 
     @Override
@@ -116,7 +122,13 @@ public class MhiWfracAirconDiscoveryService
     protected void startBackgroundDiscovery() {
         ScheduledFuture<?> job = backgroundJob;
         if (job == null || job.isDone()) {
-            backgroundJob = scheduler.scheduleWithFixedDelay(this::backgroundTick, 1, 1, TimeUnit.MINUTES);
+            backgroundJob = scheduler.scheduleWithFixedDelay(() -> {
+                try {
+                    backgroundTick();
+                } catch (RuntimeException e) {
+                    logger.warn("mhi-wfrac: background discovery failed: {}", e.toString(), e);
+                }
+            }, 1, 1, TimeUnit.MINUTES);
         }
     }
 
@@ -151,6 +163,15 @@ public class MhiWfracAirconDiscoveryService
         }
     }
 
+    /** {@link #scan()} for the scheduler, which would drop an exception without a trace. */
+    private void scanLogged() {
+        try {
+            scan();
+        } catch (RuntimeException e) {
+            logger.warn("mhi-wfrac: discovery failed: {}", e.toString(), e);
+        }
+    }
+
     private void scan() {
         if (thingHandler.getBridgeConfig().useMdns) {
             mdnsQuery();
@@ -160,10 +181,21 @@ public class MhiWfracAirconDiscoveryService
     }
 
     // ── mDNS ─────────────────────────────────────────────────────────────────
+    // jmDNS calls the listener on its own threads; everything that waits (the getDeviceInfo probe) runs on
+    // this service's own mDNS thread, never on jmDNS's threads or openHAB's shared discovery pool, and no
+    // blocking jmDNS call (list, getServiceInfo) is used: with one jmDNS instance per network interface
+    // those can take very long, and while they wait they hold the threads other work needs.
 
     private synchronized void startMdns() {
         if (mdnsListening == null) {
             MDNSClient client = thingHandler.getMdnsClient();
+            if (mdnsExecutor == null || mdnsExecutor.isShutdown()) {
+                mdnsExecutor = Executors.newSingleThreadExecutor(r -> {
+                    Thread t = new Thread(r, "OH-binding-mhi-wfrac-mdns-" + thingHandler.getThing().getUID().getId());
+                    t.setDaemon(true);
+                    return t;
+                });
+            }
             client.addServiceListener(MDNS_SERVICE_TYPE, mdnsListener);
             mdnsListening = client;
             logger.debug("mhi-wfrac: listening for mDNS announcements {}", MDNS_SERVICE_TYPE);
@@ -178,30 +210,54 @@ public class MhiWfracAirconDiscoveryService
             mdnsProbed.clear();
             logger.debug("mhi-wfrac: stopped listening for mDNS announcements");
         }
+        ExecutorService executor = mdnsExecutor;
+        if (executor != null) {
+            executor.shutdownNow();
+            mdnsExecutor = null;
+        }
     }
 
-    /** Asks the network once for all WF-RAC modules (one mDNS query) and checks every answer. */
-    private void mdnsQuery() {
-        if (!running.compareAndSet(false, true)) {
-            logger.debug("Discovery already running");
-            return;
+    /**
+     * Asks the network for all WF-RAC modules: registers the listener again, which makes jmDNS report the
+     * modules it already knows and send a new query. Answers in the next {@link #MDNS_FORCE_MS} are probed
+     * even if the module was probed a moment ago. Returns at once.
+     */
+    private synchronized void mdnsQuery() {
+        lastScan = System.currentTimeMillis();
+        forceUntil = lastScan + MDNS_FORCE_MS;
+        MDNSClient client = mdnsListening;
+        if (client == null) {
+            startMdns();
+        } else {
+            client.removeServiceListener(MDNS_SERVICE_TYPE, mdnsListener);
+            client.addServiceListener(MDNS_SERVICE_TYPE, mdnsListener);
+        }
+        logger.debug("mhi-wfrac: mDNS query sent for {}", MDNS_SERVICE_TYPE);
+    }
+
+    /** Runs a task on the mDNS thread; errors are logged instead of lost. */
+    private void onMdnsThread(String what, Runnable task) {
+        ExecutorService executor = mdnsExecutor;
+        if (executor == null || executor.isShutdown()) {
+            return; // mDNS switched off or service disposed meanwhile
         }
         try {
-            lastScan = System.currentTimeMillis();
-            ServiceInfo[] infos = thingHandler.getMdnsClient().list(MDNS_SERVICE_TYPE, MDNS_QUERY_TIMEOUT);
-            logger.debug("mhi-wfrac: mDNS query found {} announcement(s)", infos.length);
-            for (ServiceInfo info : infos) {
-                announced(info, true);
-            }
-        } finally {
-            running.set(false);
+            executor.execute(() -> {
+                try {
+                    task.run();
+                } catch (RuntimeException e) {
+                    logger.warn("mhi-wfrac: {} failed: {}", what, e.toString(), e);
+                }
+            });
+        } catch (RejectedExecutionException e) {
+            // shut down between the check and execute: nothing to do
         }
     }
 
     /**
      * A module announced itself (or answered a query): ask it for its device info, which also proves it
      * is a WF-RAC module. Announcements repeated within {@link #MDNS_REPROBE_MS} are skipped unless
-     * {@code force} is set (query, manual scan).
+     * {@code force} is set or a query was just sent.
      */
     private void announced(ServiceInfo info, boolean force) {
         String host = ipv4(info);
@@ -213,7 +269,7 @@ public class MhiWfracAirconDiscoveryService
         int port = info.getPort() > 0 ? info.getPort() : DEFAULT_PORT;
         long now = System.currentTimeMillis();
         Long last = mdnsProbed.put(host + ":" + port, now);
-        if (!force && last != null && now - last < MDNS_REPROBE_MS) {
+        if (!force && now >= forceUntil && last != null && now - last < MDNS_REPROBE_MS) {
             return;
         }
         logger.debug("mhi-wfrac: mDNS announcement {} at {}:{}", info.getServer(), host, port);
@@ -236,14 +292,13 @@ public class MhiWfracAirconDiscoveryService
     private class MdnsListener implements ServiceListener {
         @Override
         public void serviceAdded(ServiceEvent event) {
-            // the event carries no address yet: resolve it (blocking, so not on jmDNS's thread)
-            scheduler.execute(() -> {
-                ServiceInfo info = event.getDNS().getServiceInfo(event.getType(), event.getName(),
-                        MDNS_RESOLVE_TIMEOUT_MS);
-                if (info != null) {
-                    announced(info, false);
-                }
-            });
+            // the event carries no address yet: ask jmDNS to resolve it; the answer comes as serviceResolved
+            ServiceInfo info = event.getInfo();
+            if (info != null && info.hasData() && ipv4(info) != null) {
+                onMdnsThread("mDNS announcement", () -> announced(info, false));
+            } else {
+                event.getDNS().requestServiceInfo(event.getType(), event.getName(), MDNS_RESOLVE_TIMEOUT_MS);
+            }
         }
 
         @Override
@@ -254,7 +309,7 @@ public class MhiWfracAirconDiscoveryService
         @Override
         public void serviceResolved(ServiceEvent event) {
             ServiceInfo info = event.getInfo();
-            scheduler.execute(() -> announced(info, false));
+            onMdnsThread("mDNS announcement", () -> announced(info, false));
         }
     }
 
