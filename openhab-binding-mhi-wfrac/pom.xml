@@ -1,0 +1,130 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+
+  <modelVersion>4.0.0</modelVersion>
+
+  <!--
+    Built with openHAB's official add-on parent POM (same compiler with null analysis, bnd manifest
+    and DS generation, Karaf feature, thing-type XML validation as bundles in openhab-addons).
+    The parent's version is the openHAB release the binding is built against.
+    Another openHAB version: mvn package -Dohc.version=5.3.0.M6
+  -->
+  <parent>
+    <groupId>org.openhab.addons.bundles</groupId>
+    <artifactId>org.openhab.addons.reactor.bundles</artifactId>
+    <version>5.2.5</version>
+    <relativePath/>
+  </parent>
+
+  <artifactId>org.openhab.binding.mhiwfrac</artifactId>
+  <!-- Binding version: release tags are mhi-wfrac-<version> -->
+  <version>1.0.1</version>
+
+  <name>openHAB Add-ons :: Bundles :: MHI WF-RAC Binding</name>
+  <description>Local control of Mitsubishi Heavy Industries air conditioners with WF-RAC WiFi module (Smart M-Air). Community add-on, not part of the official openHAB distribution.</description>
+  <url>https://github.com/Oggerschummer/mqtt4mhi</url>
+  <organization>
+    <name>Oggerschummer</name>
+    <url>https://github.com/Oggerschummer</url>
+  </organization>
+
+  <licenses>
+    <license>
+      <name>MIT</name>
+      <url>https://opensource.org/license/mit</url>
+    </license>
+  </licenses>
+
+  <developers>
+    <developer>
+      <id>Oggerschummer</id>
+      <url>https://github.com/Oggerschummer</url>
+    </developer>
+  </developers>
+
+  <scm>
+    <connection>scm:git:https://github.com/Oggerschummer/mqtt4mhi.git</connection>
+    <url>https://github.com/Oggerschummer/mqtt4mhi</url>
+  </scm>
+
+  <properties>
+    <!-- The EPL header check and SAT need files of the openhab-addons checkout (tools/, licenses/). -->
+    <license.skip>true</license.skip>
+  </properties>
+
+  <repositories>
+    <repository>
+      <releases>
+        <enabled>true</enabled>
+      </releases>
+      <snapshots>
+        <enabled>false</enabled>
+      </snapshots>
+      <id>openhab-release</id>
+      <url>https://openhab.jfrog.io/artifactory/libs-release</url>
+    </repository>
+    <repository>
+      <releases>
+        <enabled>true</enabled>
+      </releases>
+      <snapshots>
+        <enabled>false</enabled>
+      </snapshots>
+      <id>openhab-milestone</id>
+      <url>https://openhab.jfrog.io/artifactory/libs-milestone</url>
+    </repository>
+  </repositories>
+
+  <pluginRepositories>
+    <pluginRepository>
+      <releases>
+        <enabled>true</enabled>
+      </releases>
+      <snapshots>
+        <enabled>false</enabled>
+      </snapshots>
+      <id>openhab-release</id>
+      <url>https://openhab.jfrog.io/artifactory/libs-release</url>
+    </pluginRepository>
+  </pluginRepositories>
+
+  <build>
+    <resources>
+      <resource>
+        <directory>src/main/resources</directory>
+      </resource>
+      <!-- MIT requires the license and the third-party notices in every copy, so in the jar too -->
+      <resource>
+        <targetPath>META-INF</targetPath>
+        <directory>..</directory>
+        <includes>
+          <include>LICENSE</include>
+          <include>THIRD-PARTY-NOTICES.md</include>
+        </includes>
+      </resource>
+    </resources>
+    <plugins>
+      <plugin>
+        <groupId>org.commonjava.maven.plugins</groupId>
+        <artifactId>directory-maven-plugin</artifactId>
+        <executions>
+          <execution>
+            <id>directories</id>
+            <phase>none</phase>
+          </execution>
+        </executions>
+      </plugin>
+      <plugin>
+        <groupId>org.openhab.tools.sat</groupId>
+        <artifactId>sat-plugin</artifactId>
+        <executions>
+          <execution>
+            <id>sat-all</id>
+            <phase>none</phase>
+          </execution>
+        </executions>
+      </plugin>
+    </plugins>
+  </build>
+</project>

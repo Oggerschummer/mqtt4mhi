@@ -50,8 +50,7 @@ public class MhiWfracBridgeHandler extends BaseBridgeHandler {
         try {
             NetworkScanner.hostsFor(cfg.scanSubnets);
         } catch (IllegalArgumentException e) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR,
-                    "scanSubnets: " + e.getMessage());
+            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR, "scanSubnets: " + e.getMessage());
             return;
         }
         boolean changed = wasValid;
@@ -107,10 +106,8 @@ public class MhiWfracBridgeHandler extends BaseBridgeHandler {
         if (!configValid) {
             return; // keep the configuration error until initialize() succeeds
         }
-        long count = getThing().getThings().stream().filter(t -> THING_TYPE_AIRCON.equals(t.getThingTypeUID()))
-                .count();
-        updateStatus(ThingStatus.ONLINE, ThingStatusDetail.NONE,
-                count + (count == 1 ? " Klimagerät" : " Klimageräte"));
+        long count = getThing().getThings().stream().filter(t -> THING_TYPE_AIRCON.equals(t.getThingTypeUID())).count();
+        updateStatus(ThingStatus.ONLINE, ThingStatusDetail.NONE, count + (count == 1 ? " Klimagerät" : " Klimageräte"));
     }
 
     /**

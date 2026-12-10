@@ -69,8 +69,8 @@ Many thanks to everyone who took part, especially:
   (detailed description of the data the module sends and expects);
 - [jeatheak/Mitsubishi-WF-RAC-Integration](https://github.com/jeatheak/Mitsubishi-WF-RAC-Integration)
   (how commands are built);
-- [echoromeo/wfrac](https://github.com/echoromeo/wfrac) and [KRomstedt/wfrac](https://github.com/KRomstedt/wfrac)
-  (client implementations, reading the unit's state);
+- [KRomstedt/wfrac](https://github.com/KRomstedt/wfrac)
+  (client implementation, reading the unit's state);
 - [d4rkd0s/WF-RAC](https://github.com/d4rkd0s/WF-RAC) (message structure, registration);
 - [blues-sechseck/Mitsubishi-WF-RAC-Integration](https://github.com/blues-sechseck/Mitsubishi-WF-RAC-Integration)
   and [blues-sechseck/pywfrac](https://github.com/blues-sechseck/pywfrac)

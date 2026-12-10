@@ -12,16 +12,21 @@ import org.openhab.core.thing.Thing;
 import org.openhab.core.thing.ThingTypeUID;
 import org.openhab.core.thing.binding.BaseThingHandlerFactory;
 import org.openhab.core.thing.binding.ThingHandler;
+import org.openhab.core.thing.binding.ThingHandlerFactory;
 import org.osgi.service.component.ComponentContext;
+import org.osgi.service.component.annotations.Activate;
+import org.osgi.service.component.annotations.Component;
+import org.osgi.service.component.annotations.Reference;
 
 /**
- * Creates handlers for aircon things. Declared in OSGI-INF/org.openhab.binding.mhiwfrac.handlerfactory.xml
- * (constructor injection of {@link TimeZoneProvider}).
+ * Creates handlers for the bridge and aircon things.
  */
+@Component(configurationPid = "binding.mhi-wfrac", service = ThingHandlerFactory.class)
 public class MhiWfracHandlerFactory extends BaseThingHandlerFactory {
     private final TimeZoneProvider timeZoneProvider;
 
-    public MhiWfracHandlerFactory(TimeZoneProvider timeZoneProvider) {
+    @Activate
+    public MhiWfracHandlerFactory(@Reference TimeZoneProvider timeZoneProvider) {
         this.timeZoneProvider = timeZoneProvider;
     }
 

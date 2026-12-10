@@ -21,6 +21,11 @@ jobs:
 
   openhab-binding:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # openHAB core the binding is compiled and tested against; the first one builds the artifact
+        openhab: ["5.2.5", "5.3.0.M6"]
     defaults:
       run:
         working-directory: openhab-binding-mhi-wfrac
@@ -30,20 +35,21 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
+          cache: maven
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - uses: actions/cache@v6
-        with:
-          path: openhab-binding-mhi-wfrac/.lib
-          key: openhab-lib-5.2.5
       - name: Codec vectors match the Python implementation
         run: |
           pip install -r ../requirements-dev.txt
           python3 tools/gen_vectors.py
           git diff --exit-code src/test/resources/vectors.json
-      - run: ./build.sh
+      - name: Build, test and verify (openHAB ${{ matrix.openhab }})
+        run: mvn -B -ntp verify -Dohc.version=${{ matrix.openhab }}
       - uses: actions/upload-artifact@v7
+        if: matrix.openhab == '5.2.5'
         with:
           name: mhi-wfrac-binding
-          path: openhab-binding-mhi-wfrac/build/*.jar
+          path: |
+            openhab-binding-mhi-wfrac/target/org.openhab.binding.mhiwfrac-*.jar
+            !openhab-binding-mhi-wfrac/target/*-sources.jar

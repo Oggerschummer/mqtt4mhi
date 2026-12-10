@@ -7,7 +7,8 @@
 	<bridge-type id="bridge">
 		<label>WF-RAC Bridge</label>
 		<description>Finds WF-RAC modules in the network and holds the settings shared by its air conditioners
-			(network scan, poll interval, timeout). It has no connection of its own.</description>
+			(network scan,
+			poll interval, timeout). It has no connection of its own.</description>
 		<config-description>
 			<parameter-group name="scan">
 				<label>Network Scan</label>
@@ -19,10 +20,14 @@
 			<parameter name="scanSubnets" type="text" groupName="scan">
 				<label>Subnets</label>
 				<description>Networks searched for WF-RAC modules, separated by commas: "auto" (all IPv4 networks of the
-					openHAB host; networks larger than /22 limited to the /24 around its own address), CIDR ranges (/20 to
-					/32) or single IPv4 addresses. The default covers the openHAB host's networks and the two most common
-					home networks 192.168.0.x and 192.168.1.x. Add your range if the units are in another network, e.g.
-					"auto, 10.0.5.0/24". Empty means "auto". At most 4096 hosts.</description>
+					openHAB
+					host; networks larger than /22 limited to the /24 around its own address), CIDR ranges (/20 to
+					/32) or single IPv4
+					addresses. The default covers the openHAB host's networks and the two most common
+					home networks 192.168.0.x and
+					192.168.1.x. Add your range if the units are in another network, e.g.
+					"auto, 10.0.5.0/24". Empty means "auto". At
+					most 4096 hosts.</description>
 				<default>auto, 192.168.0.0/24, 192.168.1.0/24</default>
 			</parameter>
 			<parameter name="scanPort" type="integer" min="1" max="65535" groupName="scan">
@@ -34,20 +39,23 @@
 			<parameter name="connectTimeout" type="integer" min="100" max="10000" unit="ms" groupName="scan">
 				<label>Connect Timeout</label>
 				<description>How long the scan waits for the port of one host to accept a connection. Hosts that answer
-					are then asked for their device info, with the timeout below.</description>
+					are then
+					asked for their device info, with the timeout below.</description>
 				<default>1500</default>
 				<advanced>true</advanced>
 			</parameter>
 			<parameter name="backgroundScan" type="integer" min="0" max="1440" unit="min" groupName="scan">
 				<label>Background Scan</label>
 				<description>Interval of the automatic scan in minutes; 0 switches it off. A manual scan from the inbox is
-					always possible. Also needs background discovery to be enabled in openHAB (on by default).</description>
+					always
+					possible. Also needs background discovery to be enabled in openHAB (on by default).</description>
 				<default>30</default>
 			</parameter>
 			<parameter name="followIpChanges" type="boolean" groupName="scan">
 				<label>Follow IP Changes</label>
 				<description>When a scan finds an existing air conditioner (same airconId) at another address, update its
-					host automatically.</description>
+					host
+					automatically.</description>
 				<default>true</default>
 			</parameter>
 			<parameter name="refreshInterval" type="integer" min="10" unit="s" groupName="defaults">
@@ -58,7 +66,8 @@
 			<parameter name="timeout" type="integer" min="2" max="60" unit="s" groupName="defaults">
 				<label>Timeout</label>
 				<description>How long to wait for a module's answer, in seconds. After 3 failed polls in a row an air
-					conditioner goes OFFLINE and is polled with a short timeout until it answers again.</description>
+					conditioner
+					goes OFFLINE and is polled with a short timeout until it answers again.</description>
 				<default>10</default>
 				<advanced>true</advanced>
 			</parameter>
@@ -94,7 +103,8 @@
 				<context>network-address</context>
 				<label>Host</label>
 				<description>IP address of the WF-RAC module. Filled in by the scan; updated automatically when the
-					bridge follows IP changes.</description>
+					bridge follows IP
+					changes.</description>
 			</parameter>
 			<parameter name="port" type="integer" min="1" max="65535">
 				<label>Port</label>
@@ -115,7 +125,8 @@
 			<parameter name="operatorId" type="text">
 				<label>Operator ID</label>
 				<description>ID under which the binding registers with the module (account management V1). Empty: derived
-					from the thing UID and kept in the thing properties. Under V2 the module's MAC is used instead.</description>
+					from the
+					thing UID and kept in the thing properties. Under V2 the module's MAC is used instead.</description>
 				<advanced>true</advanced>
 			</parameter>
 		</config-description>
@@ -311,7 +322,8 @@
 		<item-type>String</item-type>
 		<label>Raw Data</label>
 		<description>Debug: last getAirconStat answer, decoded blob, account state and last command (JSON). Only updated
-			while linked.</description>
+			while
+			linked.</description>
 		<state readOnly="true"/>
 	</channel-type>
 

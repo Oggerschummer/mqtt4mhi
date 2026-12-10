@@ -4,7 +4,6 @@ WF-RAC local protocol implementation.
 Protocol references:
   [1] https://community.home-assistant.io/t/mitsubishi-wifi-module-wf-rac-smart-m-air/411025
   [2] https://forum.iobroker.net/assets/uploads/files/1671273723273-mitsubishi-wf-rac.txt
-  [3] https://github.com/echoromeo/wfrac
   [4] https://github.com/KRomstedt/wfrac
 
 Endpoint:   HTTPS POST https://<ip>:51443/beaver/command/<cmd>
@@ -80,6 +79,9 @@ _ZT_WIRELESS_V2_MIN = 40
 _MCU_V2_RANGES = ((140, 199), (220, 299))
 
 # ── Temperature lookup tables ─────────────────────────────────────────────────
+# The lookup tables, _crc16_ccitt and the airconStat encoding (build_update) are derived from
+# jeatheak/Mitsubishi-WF-RAC-Integration (MIT, Copyright (c) 2022 jeatheak, (c) 2026 blues-sechseck);
+# see THIRD-PARTY-NOTICES.md in the repository root.
 
 _INDOOR_TEMP = [
     -30.0,-30.0,-30.0,-30.0,-30.0,-30.0,-30.0,-30.0,-30.0,-30.0,-30.0,-30.0,-30.0,-30.0,-30.0,-30.0,

@@ -26,6 +26,7 @@ import org.openhab.binding.mhiwfrac.internal.protocol.Changes;
 import org.openhab.binding.mhiwfrac.internal.protocol.HttpWfracTransport;
 import org.openhab.binding.mhiwfrac.internal.protocol.WfracClient;
 import org.openhab.binding.mhiwfrac.internal.protocol.WfracDevice;
+import org.openhab.core.config.core.Configuration;
 import org.openhab.core.i18n.TimeZoneProvider;
 import org.openhab.core.library.types.DecimalType;
 import org.openhab.core.library.types.OnOffType;
@@ -33,7 +34,6 @@ import org.openhab.core.library.types.QuantityType;
 import org.openhab.core.library.types.StringType;
 import org.openhab.core.library.unit.SIUnits;
 import org.openhab.core.library.unit.Units;
-import org.openhab.core.config.core.Configuration;
 import org.openhab.core.thing.Bridge;
 import org.openhab.core.thing.ChannelUID;
 import org.openhab.core.thing.Thing;
@@ -233,8 +233,8 @@ public class MhiWfracHandler extends BaseThingHandler {
             updateState(CH_AUTO_3D, OnOffType.from(s.auto3d));
             updateState(CH_INDOOR_TEMPERATURE, temperature(s.indoorTemperature));
             updateState(CH_OUTDOOR_TEMPERATURE, temperature(s.outdoorTemperature));
-            updateState(CH_ENERGY_RUN, s.energyRunKwh == null ? UnDefType.UNDEF
-                    : new QuantityType<>(s.energyRunKwh, Units.KILOWATT_HOUR));
+            updateState(CH_ENERGY_RUN,
+                    s.energyRunKwh == null ? UnDefType.UNDEF : new QuantityType<>(s.energyRunKwh, Units.KILOWATT_HOUR));
             updateState(CH_ENERGY_TOTAL, new QuantityType<>(r.energyTotalKwh, Units.KILOWATT_HOUR));
             updateState(CH_ERROR_CODE, new StringType(s.errorCode));
         }

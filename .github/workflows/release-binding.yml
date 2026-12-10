@@ -1,6 +1,6 @@
 name: release openHAB binding
 
-# Attaches the binding jar to a GitHub release whose tag is mhi-wfrac-<VERSION>,
+# Attaches the binding jar to a GitHub release whose tag is mhi-wfrac-<version> (version from pom.xml),
 # e.g. mhi-wfrac-1.0.0. Other releases (mqtt4mhi) are ignored.
 
 on:
@@ -25,23 +25,21 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
-      - uses: actions/cache@v6
-        with:
-          path: openhab-binding-mhi-wfrac/.lib
-          key: openhab-lib-5.2.5
-      - name: Tag matches VERSION
+          cache: maven
+      - name: Tag matches the version in pom.xml
         env:
           TAG: ${{ github.event.release.tag_name }}
         run: |
-          VERSION="$(tr -d '[:space:]' < VERSION)"
+          VERSION="$(mvn -B -ntp -q help:evaluate -Dexpression=project.version -DforceStdout)"
           if [ "$TAG" != "mhi-wfrac-$VERSION" ]; then
-            echo "::error::Tag $TAG does not match VERSION $VERSION (expected mhi-wfrac-$VERSION)"
+            echo "::error::Tag $TAG does not match pom.xml version $VERSION (expected mhi-wfrac-$VERSION)"
             exit 1
           fi
-      - name: Build and test
-        run: ./build.sh
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+      - name: Build, test and verify
+        run: mvn -B -ntp verify
       - name: Attach jar to the release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.event.release.tag_name }}
-        run: gh release upload "$TAG" build/org.openhab.binding.mhiwfrac-*.jar --clobber
+        run: gh release upload "$TAG" "target/org.openhab.binding.mhiwfrac-$VERSION.jar" --clobber
