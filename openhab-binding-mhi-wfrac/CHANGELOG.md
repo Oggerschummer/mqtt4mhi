@@ -4,6 +4,10 @@ Versioning: `MAJOR.MINOR.PATCH`.
 
 ## Unreleased
 
+### Changed
+- The bridge no longer shows a status text next to ONLINE (it was the number of air
+  conditioners, in German only).
+
 ### Fixed
 - A scan that was still queued when the bridge was disabled, removed or changed could register the
   mDNS listener again; the listener and its thread then stayed until openHAB restarted.

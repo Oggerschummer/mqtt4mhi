@@ -19,7 +19,6 @@ import org.openhab.core.thing.Thing;
 import org.openhab.core.thing.ThingStatus;
 import org.openhab.core.thing.ThingStatusDetail;
 import org.openhab.core.thing.binding.BaseBridgeHandler;
-import org.openhab.core.thing.binding.ThingHandler;
 import org.openhab.core.thing.binding.ThingHandlerService;
 import org.openhab.core.types.Command;
 import org.slf4j.Logger;
@@ -63,7 +62,7 @@ public class MhiWfracBridgeHandler extends BaseBridgeHandler {
         boolean changed = wasValid;
         config = cfg;
         configValid = true;
-        updateOnlineStatus();
+        updateStatus(ThingStatus.ONLINE);
         MhiWfracAirconDiscoveryService ds = discoveryService;
         if (ds != null) {
             ds.applySettings(); // (new) settings: switch mDNS / scan and look for units right away
@@ -102,24 +101,6 @@ public class MhiWfracBridgeHandler extends BaseBridgeHandler {
     /** Current bridge settings (defaults applied). */
     public MhiWfracBridgeConfiguration getBridgeConfig() {
         return config;
-    }
-
-    @Override
-    public void childHandlerInitialized(ThingHandler childHandler, Thing childThing) {
-        updateOnlineStatus();
-    }
-
-    @Override
-    public void childHandlerDisposed(ThingHandler childHandler, Thing childThing) {
-        updateOnlineStatus();
-    }
-
-    private void updateOnlineStatus() {
-        if (!configValid) {
-            return; // keep the configuration error until initialize() succeeds
-        }
-        long count = getThing().getThings().stream().filter(t -> THING_TYPE_AIRCON.equals(t.getThingTypeUID())).count();
-        updateStatus(ThingStatus.ONLINE, ThingStatusDetail.NONE, count + (count == 1 ? " Klimagerät" : " Klimageräte"));
     }
 
     /**
