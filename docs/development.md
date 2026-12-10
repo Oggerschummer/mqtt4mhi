@@ -122,6 +122,8 @@ The parent's version is the openHAB release the binding is built against by defa
 3. The workflow `release-binding.yml` builds and tests the binding and attaches
    `org.openhab.binding.mhiwfrac-<version>.jar` to the release. It stops if the tag does not
    match that version.
+4. Point the download links to the new release: `README.md` (table and section ②) and
+   `openhab-binding-mhi-wfrac/README.md` (*Download*), and the jar link in the marketplace post.
 
 Release downloads stay until the release is deleted. Releases of mqtt4mhi use plain version
 tags (e.g. `2.1.2`) and are ignored by this workflow. Every push also builds the jar as a CI
