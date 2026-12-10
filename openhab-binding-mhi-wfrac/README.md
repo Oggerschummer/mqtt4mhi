@@ -15,8 +15,8 @@ Controls Mitsubishi Heavy Industries air conditioners with the WF-RAC Wi-Fi modu
 
 ## Download
 
-**[⬇ Download the binding jar 1.0.1](https://github.com/Oggerschummer/mqtt4mhi/releases/download/mhi-wfrac-1.0.1/org.openhab.binding.mhiwfrac-1.0.1.jar)**
-– [release notes](https://github.com/Oggerschummer/mqtt4mhi/releases/tag/mhi-wfrac-1.0.1) · [all releases](https://github.com/Oggerschummer/mqtt4mhi/releases?q=mhi-wfrac&expanded=true). No GitHub account needed.
+**[⬇ Download the binding jar 1.1.0](https://github.com/Oggerschummer/mqtt4mhi/releases/download/mhi-wfrac-1.1.0/org.openhab.binding.mhiwfrac-1.1.0.jar)**
+– [release notes](https://github.com/Oggerschummer/mqtt4mhi/releases/tag/mhi-wfrac-1.1.0) · [all releases](https://github.com/Oggerschummer/mqtt4mhi/releases?q=mhi-wfrac&expanded=true). No GitHub account needed.
 
 Development builds (before a release, GitHub login needed): newest successful run under
 [Actions → tests](https://github.com/Oggerschummer/mqtt4mhi/actions/workflows/tests.yml),
