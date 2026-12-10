@@ -14,6 +14,7 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.cert.X509Certificate;
+import java.util.Locale;
 
 import javax.net.ssl.HttpsURLConnection;
 import javax.net.ssl.SSLContext;
@@ -22,6 +23,8 @@ import javax.net.ssl.SSLSocketFactory;
 import javax.net.ssl.TrustManager;
 import javax.net.ssl.X509ExtendedTrustManager;
 
+import org.eclipse.jdt.annotation.NonNullByDefault;
+import org.eclipse.jdt.annotation.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -35,6 +38,7 @@ import com.google.gson.JsonParser;
  * are therefore skipped for these connections only (own SSL context, not the JVM default).
  * Requests are serialised and spaced by at least 1 s, as the module handles one request at a time.
  */
+@NonNullByDefault
 public class HttpWfracTransport implements WfracTransport {
     private static final long MIN_SPACING_MS = 1000;
     private static final int MAX_RESPONSE_BYTES = 256 * 1024;
@@ -43,10 +47,10 @@ public class HttpWfracTransport implements WfracTransport {
     private final String host;
     private final int port;
     private final Object lock = new Object();
-    private volatile String protocol; // learned: "https" or "http"
+    private volatile @Nullable String protocol; // learned: "https" or "http"
     private long nextRequestAt;
 
-    private static volatile SSLSocketFactory sslFactory;
+    private static volatile @Nullable SSLSocketFactory sslFactory;
 
     public HttpWfracTransport(String host, int port) {
         this.host = host;
@@ -84,7 +88,7 @@ public class HttpWfracTransport implements WfracTransport {
                 protocol = proto;
                 return result;
             } catch (IOException | RuntimeException e) {
-                logger.debug("{} {} failed: {}", proto.toUpperCase(), command, e.toString());
+                logger.debug("{} {} failed: {}", proto.toUpperCase(Locale.ROOT), command, e.toString());
                 last = e instanceof IOException io ? io : new IOException(e.getMessage(), e);
             }
         }
@@ -155,6 +159,7 @@ public class HttpWfracTransport implements WfracTransport {
     }
 
     /** Accepts the module's self-signed certificate. Used only for connections of this transport. */
+    @NonNullByDefault({}) // implements an interface without null annotations
     private static final class TrustAllManager extends X509ExtendedTrustManager {
         @Override
         public void checkClientTrusted(X509Certificate[] chain, String authType) {

@@ -6,9 +6,11 @@ package org.openhab.binding.mhiwfrac.internal;
 
 import java.util.Set;
 
+import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.openhab.core.thing.ThingTypeUID;
 
 /** Binding-wide constants. */
+@NonNullByDefault
 public final class MhiWfracBindingConstants {
     public static final String BINDING_ID = "mhi-wfrac";
     public static final ThingTypeUID THING_TYPE_BRIDGE = new ThingTypeUID(BINDING_ID, "bridge");

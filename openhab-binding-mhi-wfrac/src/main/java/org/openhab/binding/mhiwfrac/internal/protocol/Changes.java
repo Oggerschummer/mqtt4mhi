@@ -4,15 +4,21 @@
  */
 package org.openhab.binding.mhiwfrac.internal.protocol;
 
+import java.util.Locale;
+
+import org.eclipse.jdt.annotation.NonNullByDefault;
+import org.eclipse.jdt.annotation.Nullable;
+
 /** Partial set of values to change; null fields keep the unit's current value. */
+@NonNullByDefault
 public final class Changes {
-    public Boolean power;
-    public String mode;
-    public Double targetTemperature;
-    public String fan;
-    public String vaneVertical;
-    public String vaneHorizontal;
-    public Boolean auto3d;
+    public @Nullable Boolean power;
+    public @Nullable String mode;
+    public @Nullable Double targetTemperature;
+    public @Nullable String fan;
+    public @Nullable String vaneVertical;
+    public @Nullable String vaneHorizontal;
+    public @Nullable Boolean auto3d;
 
     public boolean isEmpty() {
         return power == null && mode == null && targetTemperature == null && fan == null && vaneVertical == null
@@ -21,7 +27,7 @@ public final class Changes {
 
     /** Sets power/mode from an HVAC mode ("off" or an operating mode). */
     public void hvacMode(String value) {
-        String v = value.trim().toLowerCase();
+        String v = value.trim().toLowerCase(Locale.ROOT);
         if ("off".equals(v)) {
             power = Boolean.FALSE;
         } else if (AirconState.isOneOf(v, AirconState.MODES)) {
@@ -58,28 +64,35 @@ public final class Changes {
     }
 
     /** Full command values: current state with these changes applied. */
-    public AirconState applyTo(AirconState current) {
+    public AirconState applyTo(@Nullable AirconState current) {
         AirconState s = current != null ? current.copy() : new AirconState();
-        if (power != null) {
-            s.power = power;
+        Boolean p = power;
+        String m = mode;
+        Double t = targetTemperature;
+        String f = fan;
+        String vv = vaneVertical;
+        String vh = vaneHorizontal;
+        Boolean a3 = auto3d;
+        if (p != null) {
+            s.power = p;
         }
-        if (mode != null) {
-            s.mode = mode;
+        if (m != null) {
+            s.mode = m;
         }
-        if (targetTemperature != null) {
-            s.targetTemperature = targetTemperature;
+        if (t != null) {
+            s.targetTemperature = t;
         }
-        if (fan != null) {
-            s.fan = fan;
+        if (f != null) {
+            s.fan = f;
         }
-        if (vaneVertical != null) {
-            s.vaneVertical = vaneVertical;
+        if (vv != null) {
+            s.vaneVertical = vv;
         }
-        if (vaneHorizontal != null) {
-            s.vaneHorizontal = vaneHorizontal;
+        if (vh != null) {
+            s.vaneHorizontal = vh;
         }
-        if (auto3d != null) {
-            s.auto3d = auto3d;
+        if (a3 != null) {
+            s.auto3d = a3;
         }
         return s;
     }
@@ -97,7 +110,7 @@ public final class Changes {
         return sb.append('}').toString();
     }
 
-    private static void append(StringBuilder sb, String k, Object v) {
+    private static void append(StringBuilder sb, String k, @Nullable Object v) {
         if (v != null) {
             if (sb.length() > 1) {
                 sb.append(", ");

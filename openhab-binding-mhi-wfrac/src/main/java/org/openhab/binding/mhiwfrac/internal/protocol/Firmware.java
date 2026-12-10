@@ -6,7 +6,11 @@ package org.openhab.binding.mhiwfrac.internal.protocol;
 
 import java.util.Objects;
 
+import org.eclipse.jdt.annotation.NonNullByDefault;
+import org.eclipse.jdt.annotation.Nullable;
+
 /** Firmware versions from a getAirconStat answer ("" when absent). */
+@NonNullByDefault
 public final class Firmware {
     // Firmware rule as applied by the official app.
     private static final int ZT_MODEL_NR = 3;
@@ -17,7 +21,7 @@ public final class Firmware {
     public final String wireless;
     public final String mcu;
 
-    public Firmware(String firmType, String wireless, String mcu) {
+    public Firmware(@Nullable String firmType, @Nullable String wireless, @Nullable String mcu) {
         this.firmType = firmType == null ? "" : firmType;
         this.wireless = wireless == null ? "" : wireless;
         this.mcu = mcu == null ? "" : mcu;
@@ -32,7 +36,7 @@ public final class Firmware {
      * ZT series (model 3): V2 from wireless 40. Others: V2 for MCU 140-199 / 220-299.
      * Anything not readable as a number stays V1.
      */
-    public AccountMode accountMode(Integer modelNr) {
+    public AccountMode accountMode(@Nullable Integer modelNr) {
         if (modelNr != null && modelNr == ZT_MODEL_NR) {
             Integer w = number(wireless);
             return w != null && w >= ZT_WIRELESS_V2_MIN ? AccountMode.V2 : AccountMode.V1;
@@ -48,7 +52,7 @@ public final class Firmware {
         return AccountMode.V1;
     }
 
-    private static Integer number(String value) {
+    private static @Nullable Integer number(String value) {
         try {
             return Integer.valueOf(value.trim());
         } catch (NumberFormatException e) {
@@ -57,7 +61,7 @@ public final class Firmware {
     }
 
     @Override
-    public boolean equals(Object o) {
+    public boolean equals(@Nullable Object o) {
         if (!(o instanceof Firmware)) {
             return false;
         }

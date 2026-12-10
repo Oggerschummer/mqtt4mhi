@@ -11,6 +11,8 @@ import java.time.Instant;
 import java.util.Map;
 import java.util.Set;
 
+import org.eclipse.jdt.annotation.NonNullByDefault;
+import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.core.common.registry.RegistryChangeListener;
 import org.openhab.core.config.discovery.AbstractDiscoveryService;
 import org.openhab.core.config.discovery.DiscoveryResult;
@@ -35,6 +37,7 @@ import org.osgi.service.component.annotations.Reference;
  * userdata), so it stays the same across restarts (it does not depend on openHAB's uuid file).
  */
 @Component(configurationPid = "discovery.mhi-wfrac", service = DiscoveryService.class)
+@NonNullByDefault
 public class MhiWfracBridgeDiscoveryService extends AbstractDiscoveryService {
     private final ThingRegistry thingRegistry;
     private final Inbox inbox;
@@ -72,14 +75,15 @@ public class MhiWfracBridgeDiscoveryService extends AbstractDiscoveryService {
 
     @Override
     @Activate
-    protected void activate(Map<String, Object> config) {
+    protected void activate(@Nullable Map<String, Object> config) {
         thingRegistry.addRegistryChangeListener(listener);
         super.activate(config);
     }
 
     @Override
     @Modified
-    protected void modified(Map<String, Object> config) {
+    protected void modified(@Nullable Map<String, Object> config) { // @Modified: config changes are applied, not
+                                                                    // restarted
         super.modified(config);
     }
 
@@ -141,7 +145,7 @@ public class MhiWfracBridgeDiscoveryService extends AbstractDiscoveryService {
     }
 
     /** Removes bridge offers from the inbox, except {@code keep}. */
-    private void withdraw(ThingUID keep) {
+    private void withdraw(@Nullable ThingUID keep) {
         removeOlderResults(Instant.now().plusSeconds(1));
         inbox.stream().filter(r -> THING_TYPE_BRIDGE.equals(r.getThingTypeUID())).map(DiscoveryResult::getThingUID)
                 .filter(u -> !u.equals(keep)).toList().forEach(inbox::remove);

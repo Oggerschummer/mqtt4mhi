@@ -18,18 +18,14 @@
 			</parameter-group>
 			<parameter name="useMdns" type="boolean" groupName="discovery">
 				<label>Use mDNS Announcements for Discovery</label>
-				<description>The modules announce themselves in the local network (mDNS); new units and new addresses are
-					picked up
-					within seconds and no network scan runs. Switch off only if units are in another network
-					than openHAB, or are not
-					found: the binding then scans the network instead. Save and open the
-					bridge again to see the scan settings.</description>
+				<description>The modules announce themselves in the local network (mDNS); new units and new addresses are picked up
+					within seconds and no network scan runs. Switch off only if units are in another network than openHAB, or are not
+					found: the binding then scans the network instead. Save and open the bridge again to see the scan settings.</description>
 				<default>true</default>
 			</parameter>
 			<parameter name="followIpChanges" type="boolean" groupName="discovery">
 				<label>Follow IP Changes</label>
-				<description>When discovery finds an existing air conditioner (same airconId) at another address, update its
-					host
+				<description>When discovery finds an existing air conditioner (same airconId) at another address, update its host
 					automatically.</description>
 				<default>true</default>
 			</parameter>
@@ -40,8 +36,7 @@
 			</parameter>
 			<parameter name="timeout" type="integer" min="2" max="60" unit="s" groupName="defaults">
 				<label>Timeout</label>
-				<description>How long to wait for a module's answer, in seconds. After 3 failed polls in a row an air
-					conditioner
+				<description>How long to wait for a module's answer, in seconds. After 3 failed polls in a row an air conditioner
 					goes OFFLINE and is polled with a short timeout until it answers again.</description>
 				<default>10</default>
 				<advanced>true</advanced>
@@ -77,9 +72,8 @@
 			<parameter name="host" type="text" required="true">
 				<context>network-address</context>
 				<label>Host</label>
-				<description>IP address of the WF-RAC module. Filled in by the scan; updated automatically when the
-					bridge follows IP
-					changes.</description>
+				<description>IP address of the WF-RAC module. Filled in by the scan; updated automatically when the bridge follows
+					IP changes.</description>
 			</parameter>
 			<parameter name="port" type="integer" min="1" max="65535">
 				<label>Port</label>
@@ -99,8 +93,7 @@
 			</parameter>
 			<parameter name="operatorId" type="text">
 				<label>Operator ID</label>
-				<description>ID under which the binding registers with the module (account management V1). Empty: derived
-					from the
+				<description>ID under which the binding registers with the module (account management V1). Empty: derived from the
 					thing UID and kept in the thing properties. Under V2 the module's MAC is used instead.</description>
 				<advanced>true</advanced>
 			</parameter>
@@ -141,8 +134,7 @@
 	<channel-type id="mode" advanced="true">
 		<item-type>String</item-type>
 		<label>Operating Mode</label>
-		<description>Mode only, power stays as it is (use together with Power); HVAC Mode covers both in one
-			channel</description>
+		<description>Mode only, power stays as it is (use together with Power); HVAC Mode covers both in one channel</description>
 		<category>Climate</category>
 		<tags>
 			<tag>Control</tag>
@@ -287,7 +279,7 @@
 	<channel-type id="error-code">
 		<item-type>String</item-type>
 		<label>Error</label>
-		<description>00 = no error, Exx / Mxx = unit error code</description>
+		<description>00 = no error, otherwise the unit's error code as shown on the unit (E…, e.g. E6, or M…)</description>
 		<category>Error</category>
 		<tags>
 			<tag>Status</tag>
@@ -298,8 +290,7 @@
 	<channel-type id="raw" advanced="true">
 		<item-type>String</item-type>
 		<label>Raw Data</label>
-		<description>Debug: last getAirconStat answer, decoded blob, account state and last command (JSON). Only updated
-			while
+		<description>Debug: last getAirconStat answer, decoded blob, account state and last command (JSON). Only updated while
 			linked.</description>
 		<state readOnly="true"/>
 	</channel-type>

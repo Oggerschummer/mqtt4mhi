@@ -10,6 +10,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.locks.ReentrantLock;
 
+import org.eclipse.jdt.annotation.NonNullByDefault;
+import org.eclipse.jdt.annotation.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -21,6 +23,7 @@ import com.google.gson.JsonObject;
  *
  * All public methods are serialised by an internal lock.
  */
+@NonNullByDefault
 public class WfracDevice {
     /** Keys of the persisted device data. */
     public static final String K_AIRCON_ID = "airconId";
@@ -44,6 +47,7 @@ public class WfracDevice {
 
     /** Persistence of device data (thing properties in openHAB). */
     public interface Store {
+        @Nullable
         String get(String key);
 
         void put(Map<String, String> values);
@@ -52,11 +56,11 @@ public class WfracDevice {
     /** One successful poll. */
     public static final class PollResult {
         public final JsonObject raw;
-        public final AirconState state; // null if the answer carried no state blob
+        public final @Nullable AirconState state; // null if the answer carried no state blob
         public final Firmware firmware;
         public final double energyTotalKwh;
 
-        PollResult(JsonObject raw, AirconState state, Firmware firmware, double energyTotalKwh) {
+        PollResult(JsonObject raw, @Nullable AirconState state, Firmware firmware, double energyTotalKwh) {
             this.raw = raw;
             this.state = state;
             this.firmware = firmware;
@@ -71,29 +75,33 @@ public class WfracDevice {
     private final String timezone;
     private final int timeoutMs;
 
-    private String airconId;
-    private AccountMode accountMode; // null = not determined yet
-    private boolean accountFallback;
-    private String mac;
-    private int consecutiveFailures;
-    private AirconState lastState;
+    // Written under the lock; volatile because the getters are also read without it (status, raw channel).
+    private volatile String airconId;
+    private volatile @Nullable AccountMode accountMode; // null = not determined yet
+    private volatile boolean accountFallback;
+    private volatile String mac;
+    private volatile int consecutiveFailures;
+    private @Nullable AirconState lastState;
     private double energyTotalKwh;
-    private Double energyRunLastKwh;
+    private @Nullable Double energyRunLastKwh;
     private String vaneHorizontalCmd = "";
-    private Boolean auto3dCmd;
-    private boolean byte12Legacy;
+    private @Nullable Boolean auto3dCmd;
+    private volatile boolean byte12Legacy;
     private int byte12Mismatches;
-    private String lastCommandDebug = "";
+    private volatile @Nullable JsonObject lastCommandDebug; // null until the first command
 
     public WfracDevice(WfracTransport transport, Store store, String airconId, String operatorId, int timeoutMs,
             String timezone) {
         this.store = store;
         this.timezone = timezone;
         this.timeoutMs = timeoutMs;
-        this.airconId = nz(store.get(K_AIRCON_ID)).isEmpty() ? nz(airconId) : store.get(K_AIRCON_ID);
-        String op = nz(store.get(K_OPERATOR_ID)).isEmpty() ? operatorId : store.get(K_OPERATOR_ID);
+        String storedId = nz(store.get(K_AIRCON_ID));
+        this.airconId = storedId.isEmpty() ? airconId : storedId;
+        String storedOp = nz(store.get(K_OPERATOR_ID));
+        String op = storedOp.isEmpty() ? operatorId : storedOp;
         this.mac = nz(store.get(K_MAC));
-        this.accountMode = AccountMode.parse(store.get(K_ACCOUNT_MODE));
+        AccountMode storedMode = AccountMode.parse(store.get(K_ACCOUNT_MODE));
+        this.accountMode = storedMode;
         this.accountFallback = Boolean.parseBoolean(store.get(K_ACCOUNT_FALLBACK));
         this.energyTotalKwh = parseDouble(store.get(K_ENERGY_TOTAL), 0.0);
         String last = store.get(K_ENERGY_RUN_LAST);
@@ -105,7 +113,7 @@ public class WfracDevice {
 
         this.client = new WfracClient(transport, this.airconId.isEmpty() ? "probe" : this.airconId, op, timeoutMs);
         this.client.mac = this.mac;
-        this.client.accountMode = accountMode != null ? accountMode : AccountMode.V1;
+        this.client.accountMode = storedMode != null ? storedMode : AccountMode.V1;
         if (!op.equals(store.get(K_OPERATOR_ID))) {
             store.put(Map.of(K_OPERATOR_ID, op));
         }
@@ -117,7 +125,7 @@ public class WfracDevice {
         return airconId;
     }
 
-    public AccountMode accountMode() {
+    public @Nullable AccountMode accountMode() {
         return accountMode;
     }
 
@@ -141,8 +149,10 @@ public class WfracDevice {
         return byte12Legacy;
     }
 
-    public String lastCommandDebug() {
-        return lastCommandDebug;
+    /** Changes, result and blob of the last command (for the raw debug channel), or null. */
+    public @Nullable JsonObject lastCommandDebug() {
+        JsonObject d = lastCommandDebug;
+        return d == null ? null : d.deepCopy();
     }
 
     public boolean isEnrolled() {
@@ -186,9 +196,10 @@ public class WfracDevice {
             WfracClient.Registration reg = client.register(id, timezone);
             AccountMode used = reg.mode;
             boolean fallback = reg.fallback;
-            if (reg.code == null || reg.code != 0) {
+            Integer code = reg.code;
+            if (code == null || code != 0) {
                 logger.warn("Enroll {}: updateAccountInfo refused with result {}; adopting without account "
-                        + "(account management \"aws\")", id, reg.code);
+                        + "(account management \"aws\")", id, code);
                 used = AccountMode.AWS;
                 fallback = true;
             }
@@ -214,7 +225,8 @@ public class WfracDevice {
     public void deregister() {
         lock.lock();
         try {
-            if (accountMode == AccountMode.V1 && !airconId.isEmpty()) {
+            AccountMode mode = accountMode;
+            if (mode == AccountMode.V1 && !airconId.isEmpty()) {
                 try {
                     Integer code = WfracClient.resultCode(client.deleteAccount(airconId));
                     logger.info("deleteAccountInfo for {}: result {}", airconId, code);
@@ -223,7 +235,7 @@ public class WfracDevice {
                 }
             } else {
                 logger.info("Deregister {}: account management {}, no account deleted", airconId,
-                        accountMode == null ? "<undetermined>" : accountMode.id());
+                        mode == null ? "<undetermined>" : mode.id());
             }
         } finally {
             lock.unlock();
@@ -294,10 +306,11 @@ public class WfracDevice {
             p.put(K_MCU, fw.mcu);
             store.put(p);
         }
-        AccountMode desired = accountFallback && accountMode != null ? accountMode : fw.accountMode(state.modelNr);
-        if (desired != accountMode) {
+        AccountMode current = accountMode;
+        AccountMode desired = accountFallback && current != null ? current : fw.accountMode(state.modelNr);
+        if (desired != current) {
             logger.info("Account management for {}: {} -> {} (firmware {})", airconId,
-                    accountMode == null ? "<undetermined>" : accountMode.id(), desired.id(), fw);
+                    current == null ? "<undetermined>" : current.id(), desired.id(), fw);
             if (!register(desired, false)) {
                 // No retry on every poll; a refused write registers again.
                 setAccountMode(desired, accountFallback);
@@ -333,15 +346,16 @@ public class WfracDevice {
      * Decodes a status answer; fills in byte-12 fields that legacy-bus units cannot report (they report
      * byte 12 as a constant 1, so horizontal vane and 3D auto read back as auto/off).
      */
-    private AirconState readState(JsonObject raw) {
+    private @Nullable AirconState readState(JsonObject raw) {
         AirconState state = AirconStatCodec.decode(WfracClient.str(WfracClient.contents(raw), "airconStat"));
         if (state == null) {
             return null;
         }
         Integer b12 = state.byte12;
-        boolean hasCmd = !vaneHorizontalCmd.isEmpty() && auto3dCmd != null;
-        boolean mismatch = hasCmd
-                && (!state.vaneHorizontal.equals(vaneHorizontalCmd) || state.auto3d != auto3dCmd.booleanValue());
+        Boolean a3Cmd = auto3dCmd;
+        boolean hasCmd = !vaneHorizontalCmd.isEmpty() && a3Cmd != null;
+        boolean mismatch = a3Cmd != null && hasCmd
+                && (!state.vaneHorizontal.equals(vaneHorizontalCmd) || state.auto3d != a3Cmd.booleanValue());
         boolean legacy = byte12Legacy;
         if (b12 != null && b12 != 0x01) {
             byte12Mismatches = 0;
@@ -361,9 +375,9 @@ public class WfracDevice {
                     legacy ? "taken from the last command" : "read from the unit");
             store.put(Map.of(K_BYTE12_LEGACY, Boolean.toString(legacy)));
         }
-        if (byte12Legacy && hasCmd) {
+        if (byte12Legacy && a3Cmd != null && hasCmd) {
             state.vaneHorizontal = vaneHorizontalCmd;
-            state.auto3d = auto3dCmd;
+            state.auto3d = a3Cmd;
         }
         return state;
     }
@@ -405,7 +419,11 @@ public class WfracDevice {
             if (code == null || code != 0) {
                 logger.warn("setAirconStat for {} answered result {}", airconId, code);
             }
-            lastCommandDebug = "{\"changes\":\"" + changes + "\",\"result\":" + code + ",\"blob\":\"" + blob + "\"}";
+            JsonObject debug = new JsonObject();
+            debug.addProperty("changes", changes.toString());
+            debug.addProperty("result", code);
+            debug.addProperty("blob", blob);
+            lastCommandDebug = debug;
             return poll();
         } finally {
             lock.unlock();
@@ -417,7 +435,8 @@ public class WfracDevice {
                 : "auto";
         boolean a3 = merged.auto3d;
         byte12Mismatches = 0;
-        if (!lr.equals(vaneHorizontalCmd) || auto3dCmd == null || auto3dCmd != a3) {
+        Boolean a3Cmd = auto3dCmd;
+        if (!lr.equals(vaneHorizontalCmd) || a3Cmd == null || a3Cmd != a3) {
             vaneHorizontalCmd = lr;
             auto3dCmd = a3;
             Map<String, String> p = new HashMap<>();
@@ -460,9 +479,11 @@ public class WfracDevice {
         ensureMac();
         client.accountMode = mode;
         WfracClient.Registration reg = client.register(airconId, timezone);
-        if (reg.code == null || reg.code != 0) {
-            logger.warn("Registration of {} as {} failed with result {}", airconId, mode.id(), reg.code);
-            client.accountMode = accountMode != null ? accountMode : AccountMode.V1;
+        Integer code = reg.code;
+        if (code == null || code != 0) {
+            logger.warn("Registration of {} as {} failed with result {}", airconId, mode.id(), code);
+            AccountMode current = accountMode;
+            client.accountMode = current != null ? current : AccountMode.V1;
             return false;
         }
         setAccountMode(reg.mode, reg.fallback || forceFallback);
@@ -504,11 +525,11 @@ public class WfracDevice {
 
     // ── helpers ───────────────────────────────────────────────────────────────
 
-    private static String nz(String s) {
+    private static String nz(@Nullable String s) {
         return s == null ? "" : s;
     }
 
-    private static double parseDouble(String s, double dflt) {
+    private static double parseDouble(@Nullable String s, double dflt) {
         try {
             return s == null ? dflt : Double.parseDouble(s);
         } catch (NumberFormatException e) {

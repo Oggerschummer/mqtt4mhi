@@ -8,6 +8,7 @@ import static org.openhab.binding.mhiwfrac.internal.MhiWfracBindingConstants.*;
 
 import java.net.Inet4Address;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -22,7 +23,8 @@ import javax.jmdns.ServiceEvent;
 import javax.jmdns.ServiceInfo;
 import javax.jmdns.ServiceListener;
 
-import org.eclipse.jdt.annotation.NonNull;
+import org.eclipse.jdt.annotation.NonNullByDefault;
+import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.binding.mhiwfrac.internal.MhiWfracBridgeConfiguration;
 import org.openhab.binding.mhiwfrac.internal.handler.MhiWfracBridgeHandler;
 import org.openhab.binding.mhiwfrac.internal.protocol.WfracDevice;
@@ -47,8 +49,8 @@ import org.slf4j.LoggerFactory;
  * paths report the same results. Created by openHAB for each bridge handler
  * ({@link MhiWfracBridgeHandler#getServices()}).
  */
-public class MhiWfracAirconDiscoveryService
-        extends AbstractThingHandlerDiscoveryService<@NonNull MhiWfracBridgeHandler> {
+@NonNullByDefault
+public class MhiWfracAirconDiscoveryService extends AbstractThingHandlerDiscoveryService<MhiWfracBridgeHandler> {
     private static final int SCAN_TIMEOUT_S = 120;
     private static final int SCAN_SOON_DELAY_S = 10;
     /** After a query, answers are probed for this long even if the module was probed a moment ago. */
@@ -64,13 +66,13 @@ public class MhiWfracAirconDiscoveryService
     /** host:port → time of the last getDeviceInfo probe after an mDNS announcement */
     private final Map<String, Long> mdnsProbed = new ConcurrentHashMap<>();
     private final ServiceListener mdnsListener = new MdnsListener();
-    private volatile ScheduledFuture<?> backgroundJob;
-    private volatile ScheduledFuture<?> soonJob;
+    private volatile @Nullable ScheduledFuture<?> backgroundJob;
+    private volatile @Nullable ScheduledFuture<?> soonJob;
     private volatile long lastScan;
     /** mDNS client the listener is registered with, null when not listening. */
-    private MDNSClient mdnsListening;
+    private @Nullable MDNSClient mdnsListening;
     /** Runs the probes after mDNS announcements; null when not listening. */
-    private volatile ExecutorService mdnsExecutor;
+    private volatile @Nullable ExecutorService mdnsExecutor;
     /** Until this time (ms), announcements are probed even if probed a moment ago (set by a query). */
     private volatile long forceUntil;
     /**
@@ -139,7 +141,7 @@ public class MhiWfracAirconDiscoveryService
                 try {
                     backgroundTick();
                 } catch (RuntimeException e) {
-                    logger.warn("mhi-wfrac: background discovery failed: {}", e.toString(), e);
+                    logger.warn("background discovery failed: {}", e.toString(), e);
                 }
             }, 1, 1, TimeUnit.MINUTES);
         }
@@ -182,7 +184,7 @@ public class MhiWfracAirconDiscoveryService
         try {
             scan();
         } catch (RuntimeException e) {
-            logger.warn("mhi-wfrac: discovery failed: {}", e.toString(), e);
+            logger.warn("discovery failed: {}", e.toString(), e);
         }
     }
 
@@ -206,7 +208,8 @@ public class MhiWfracAirconDiscoveryService
     private synchronized void startMdns() {
         if (!disposed && mdnsListening == null) {
             MDNSClient client = thingHandler.getMdnsClient();
-            if (mdnsExecutor == null || mdnsExecutor.isShutdown()) {
+            ExecutorService executor = mdnsExecutor;
+            if (executor == null || executor.isShutdown()) {
                 mdnsExecutor = Executors.newSingleThreadExecutor(r -> {
                     Thread t = new Thread(r, "OH-binding-mhi-wfrac-mdns-" + thingHandler.getThing().getUID().getId());
                     t.setDaemon(true);
@@ -215,7 +218,7 @@ public class MhiWfracAirconDiscoveryService
             }
             client.addServiceListener(MDNS_SERVICE_TYPE, mdnsListener);
             mdnsListening = client;
-            logger.debug("mhi-wfrac: listening for mDNS announcements {}", MDNS_SERVICE_TYPE);
+            logger.debug("listening for mDNS announcements {}", MDNS_SERVICE_TYPE);
         }
     }
 
@@ -225,7 +228,7 @@ public class MhiWfracAirconDiscoveryService
             client.removeServiceListener(MDNS_SERVICE_TYPE, mdnsListener);
             mdnsListening = null;
             mdnsProbed.clear();
-            logger.debug("mhi-wfrac: stopped listening for mDNS announcements");
+            logger.debug("stopped listening for mDNS announcements");
         }
         ExecutorService executor = mdnsExecutor;
         if (executor != null) {
@@ -249,7 +252,7 @@ public class MhiWfracAirconDiscoveryService
             client.removeServiceListener(MDNS_SERVICE_TYPE, mdnsListener);
             client.addServiceListener(MDNS_SERVICE_TYPE, mdnsListener);
         }
-        logger.debug("mhi-wfrac: mDNS query sent for {}", MDNS_SERVICE_TYPE);
+        logger.debug("mDNS query sent for {}", MDNS_SERVICE_TYPE);
     }
 
     /** Runs a task on the mDNS thread; errors are logged instead of lost. */
@@ -263,7 +266,7 @@ public class MhiWfracAirconDiscoveryService
                 try {
                     task.run();
                 } catch (RuntimeException e) {
-                    logger.warn("mhi-wfrac: {} failed: {}", what, e.toString(), e);
+                    logger.warn("{} failed: {}", what, e.toString(), e);
                 }
             });
         } catch (RejectedExecutionException e) {
@@ -279,7 +282,7 @@ public class MhiWfracAirconDiscoveryService
     private void announced(ServiceInfo info, boolean force) {
         String host = ipv4(info);
         if (host == null) {
-            logger.debug("mhi-wfrac: mDNS announcement {} without IPv4 address, ignored", info.getQualifiedName());
+            logger.debug("mDNS announcement {} without IPv4 address, ignored", info.getQualifiedName());
             return;
         }
         // the port is fixed in the firmware; some announcements carry none
@@ -289,23 +292,24 @@ public class MhiWfracAirconDiscoveryService
         if (!force && now >= forceUntil && last != null && now - last < MDNS_REPROBE_MS) {
             return;
         }
-        logger.debug("mhi-wfrac: mDNS announcement {} at {}:{}", info.getServer(), host, port);
+        logger.debug("mDNS announcement {} at {}:{}", info.getServer(), host, port);
         MhiWfracBridgeConfiguration cfg = thingHandler.getBridgeConfig();
         NetworkScanner.Found found = scanner.probe(host, port, Math.max(100, cfg.connectTimeout),
                 Math.max(2, cfg.timeout) * 1000);
         if (found != null) {
             found(found);
         } else {
-            logger.debug("mhi-wfrac: {}:{} announced itself but did not answer getDeviceInfo", host, port);
+            logger.debug("{}:{} announced itself but did not answer getDeviceInfo", host, port);
         }
     }
 
     /** First IPv4 address of an mDNS announcement (the modules have no IPv6), or null. */
-    static String ipv4(ServiceInfo info) {
+    static @Nullable String ipv4(ServiceInfo info) {
         Inet4Address[] addresses = info.getInet4Addresses();
         return addresses.length > 0 ? addresses[0].getHostAddress() : null;
     }
 
+    @NonNullByDefault({}) // implements an interface without null annotations
     private class MdnsListener implements ServiceListener {
         @Override
         public void serviceAdded(ServiceEvent event) {
@@ -344,13 +348,13 @@ public class MhiWfracAirconDiscoveryService
             try {
                 hosts = NetworkScanner.hostsFor(cfg.scanSubnets);
             } catch (IllegalArgumentException e) {
-                logger.warn("mhi-wfrac: scan not started, scanSubnets invalid: {}", e.getMessage());
+                logger.warn("scan not started, scanSubnets invalid: {}", e.getMessage());
                 return;
             }
-            logger.debug("mhi-wfrac: scanning {} host(s) on port {}", hosts.size(), cfg.scanPort);
+            logger.debug("scanning {} host(s) on port {}", hosts.size(), cfg.scanPort);
             scanner.scan(hosts, cfg.scanPort, Math.max(100, cfg.connectTimeout), Math.max(2, cfg.timeout) * 1000,
                     this::found);
-            logger.debug("mhi-wfrac: scan finished");
+            logger.debug("scan finished");
         } finally {
             running.set(false);
         }
@@ -366,7 +370,7 @@ public class MhiWfracAirconDiscoveryService
         bridge.unitFound(found);
         ThingUID bridgeUID = bridge.getThing().getUID();
         ThingUID uid = new ThingUID(THING_TYPE_AIRCON, bridgeUID,
-                found.airconId.toLowerCase().replaceAll("[^a-z0-9_-]", ""));
+                found.airconId.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9_-]", ""));
         thingDiscovered(DiscoveryResultBuilder.create(uid).withThingType(THING_TYPE_AIRCON).withBridge(bridgeUID)
                 .withProperties(Map.of(CONFIG_HOST, found.host, CONFIG_PORT, found.port, PROPERTY_AIRCON_ID,
                         found.airconId, WfracDevice.K_MAC, found.mac))

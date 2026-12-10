@@ -10,6 +10,7 @@ import java.io.IOException;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ScheduledFuture;
@@ -18,8 +19,11 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 import javax.measure.quantity.Temperature;
 
+import org.eclipse.jdt.annotation.NonNullByDefault;
+import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.binding.mhiwfrac.internal.MhiWfracBridgeConfiguration;
 import org.openhab.binding.mhiwfrac.internal.MhiWfracConfiguration;
+import org.openhab.binding.mhiwfrac.internal.protocol.AccountMode;
 import org.openhab.binding.mhiwfrac.internal.protocol.AirconStatCodec;
 import org.openhab.binding.mhiwfrac.internal.protocol.AirconState;
 import org.openhab.binding.mhiwfrac.internal.protocol.Changes;
@@ -58,6 +62,7 @@ import com.google.gson.JsonObject;
  * Commands arriving within {@value #COMMAND_DEBOUNCE_MS} ms are combined into one setAirconStat
  * (the unit always takes a full state block).
  */
+@NonNullByDefault
 public class MhiWfracHandler extends BaseThingHandler {
     private static final long COMMAND_DEBOUNCE_MS = 300;
 
@@ -68,15 +73,15 @@ public class MhiWfracHandler extends BaseThingHandler {
     /** A REFRESH poll is queued (REFRESH commands for all linked channels arrive at once). */
     private final AtomicBoolean refreshQueued = new AtomicBoolean();
 
-    private volatile WfracDevice device;
-    private volatile ScheduledFuture<?> pollJob;
+    private volatile @Nullable WfracDevice device;
+    private volatile @Nullable ScheduledFuture<?> pollJob;
     /**
      * Set by {@link #dispose()}: a {@link #restart()} that arrives late (from the bridge or an IP change)
      * must not start polling again.
      */
     private volatile boolean disposed;
-    private ScheduledFuture<?> commandJob;
-    private Changes pending;
+    private @Nullable ScheduledFuture<?> commandJob;
+    private @Nullable Changes pending;
 
     public MhiWfracHandler(Thing thing, TimeZoneProvider timeZoneProvider) {
         super(thing);
@@ -121,7 +126,7 @@ public class MhiWfracHandler extends BaseThingHandler {
      */
     synchronized boolean followAddress(String host, int port) {
         MhiWfracConfiguration cfg = getConfigAs(MhiWfracConfiguration.class);
-        if (host.equals(cfg.host == null ? "" : cfg.host.trim()) && port == cfg.port) {
+        if (host.equals(cfg.host.trim()) && port == cfg.port) {
             return false;
         }
         Configuration c = editConfiguration();
@@ -137,7 +142,7 @@ public class MhiWfracHandler extends BaseThingHandler {
             return;
         }
         MhiWfracConfiguration cfg = getConfigAs(MhiWfracConfiguration.class);
-        if (cfg.host == null || cfg.host.isBlank()) {
+        if (cfg.host.isBlank()) {
             updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR, "host is not set");
             return;
         }
@@ -153,9 +158,11 @@ public class MhiWfracHandler extends BaseThingHandler {
             return;
         }
         MhiWfracBridgeConfiguration defaults = bridgeHandler.getBridgeConfig();
-        int refresh = Math.max(10, cfg.refreshInterval != null ? cfg.refreshInterval : defaults.refreshInterval);
-        int timeoutMs = Math.max(2, cfg.timeout != null ? cfg.timeout : defaults.timeout) * 1000;
-        String operatorId = cfg.operatorId == null ? "" : cfg.operatorId.trim();
+        Integer ownRefresh = cfg.refreshInterval;
+        Integer ownTimeout = cfg.timeout;
+        int refresh = Math.max(10, ownRefresh != null ? ownRefresh : defaults.refreshInterval);
+        int timeoutMs = Math.max(2, ownTimeout != null ? ownTimeout : defaults.timeout) * 1000;
+        String operatorId = cfg.operatorId.trim();
         if (!operatorId.isEmpty()) {
             updateProperty(WfracDevice.K_OPERATOR_ID, operatorId); // configured ID wins
         } else {
@@ -179,8 +186,9 @@ public class MhiWfracHandler extends BaseThingHandler {
             pollJob = null;
         }
         synchronized (pendingLock) {
-            if (commandJob != null) {
-                commandJob.cancel(false);
+            ScheduledFuture<?> cmd = commandJob;
+            if (cmd != null) {
+                cmd.cancel(false);
                 commandJob = null;
             }
             pending = null;
@@ -245,8 +253,8 @@ public class MhiWfracHandler extends BaseThingHandler {
             updateState(CH_AUTO_3D, OnOffType.from(s.auto3d));
             updateState(CH_INDOOR_TEMPERATURE, temperature(s.indoorTemperature));
             updateState(CH_OUTDOOR_TEMPERATURE, temperature(s.outdoorTemperature));
-            updateState(CH_ENERGY_RUN,
-                    s.energyRunKwh == null ? UnDefType.UNDEF : new QuantityType<>(s.energyRunKwh, Units.KILOWATT_HOUR));
+            Double run = s.energyRunKwh;
+            updateState(CH_ENERGY_RUN, run == null ? UnDefType.UNDEF : new QuantityType<>(run, Units.KILOWATT_HOUR));
             updateState(CH_ENERGY_TOTAL, new QuantityType<>(r.energyTotalKwh, Units.KILOWATT_HOUR));
             updateState(CH_ERROR_CODE, new StringType(s.errorCode));
         }
@@ -270,16 +278,18 @@ public class MhiWfracHandler extends BaseThingHandler {
         if (!blob.isEmpty()) {
             o.add("blob", gson.toJsonTree(AirconStatCodec.debugBlob(blob)));
         }
-        o.addProperty("account_mode", d.accountMode() == null ? "" : d.accountMode().id());
+        AccountMode mode = d.accountMode();
+        o.addProperty("account_mode", mode == null ? "" : mode.id());
         o.addProperty("account_fallback", d.accountFallback());
         o.addProperty("byte12_legacy", d.byte12Legacy());
-        if (!d.lastCommandDebug().isEmpty()) {
-            o.addProperty("last_command", d.lastCommandDebug());
+        JsonObject lastCommand = d.lastCommandDebug();
+        if (lastCommand != null) {
+            o.add("last_command", lastCommand);
         }
         return gson.toJson(o);
     }
 
-    private static State temperature(Double v) {
+    private static State temperature(@Nullable Double v) {
         return v == null ? UnDefType.UNDEF : new QuantityType<>(v, SIUnits.CELSIUS);
     }
 
@@ -308,12 +318,14 @@ public class MhiWfracHandler extends BaseThingHandler {
             return;
         }
         synchronized (pendingLock) {
-            if (pending == null) {
+            Changes p = pending;
+            if (p == null) {
                 pending = c;
             } else {
-                pending.merge(c);
+                p.merge(c);
             }
-            if (commandJob == null || commandJob.isDone()) {
+            ScheduledFuture<?> cmd = commandJob;
+            if (cmd == null || cmd.isDone()) {
                 commandJob = scheduler.schedule(this::flushCommands, COMMAND_DEBOUNCE_MS, TimeUnit.MILLISECONDS);
             }
         }
@@ -326,7 +338,11 @@ public class MhiWfracHandler extends BaseThingHandler {
             pending = null;
         }
         WfracDevice d = device;
-        if (c == null || d == null) {
+        if (c == null) {
+            return;
+        }
+        if (d == null) {
+            logger.warn("{}: not running (offline or starting), command {} dropped", thing.getUID(), c);
             return;
         }
         if (!d.isEnrolled()) {
@@ -359,7 +375,7 @@ public class MhiWfracHandler extends BaseThingHandler {
         if (command instanceof OnOffType o) {
             return o == OnOffType.ON;
         }
-        String v = command.toString().trim().toLowerCase();
+        String v = command.toString().trim().toLowerCase(Locale.ROOT);
         return switch (v) {
             case "on", "true", "1" -> Boolean.TRUE;
             case "off", "false", "0" -> Boolean.FALSE;
@@ -368,7 +384,7 @@ public class MhiWfracHandler extends BaseThingHandler {
     }
 
     private static String option(Command command, String[] options) {
-        String v = command.toString().trim().toLowerCase();
+        String v = command.toString().trim().toLowerCase(Locale.ROOT);
         if (!AirconState.isOneOf(v, options)) {
             throw new IllegalArgumentException("expected one of " + String.join(", ", options));
         }
@@ -404,7 +420,7 @@ public class MhiWfracHandler extends BaseThingHandler {
 
     private final class PropertyStore implements WfracDevice.Store {
         @Override
-        public String get(String key) {
+        public @Nullable String get(String key) {
             return thing.getProperties().get(key);
         }
 

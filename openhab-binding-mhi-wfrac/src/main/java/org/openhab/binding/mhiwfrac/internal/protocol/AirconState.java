@@ -4,7 +4,11 @@
  */
 package org.openhab.binding.mhiwfrac.internal.protocol;
 
+import org.eclipse.jdt.annotation.NonNullByDefault;
+import org.eclipse.jdt.annotation.Nullable;
+
 /** Decoded unit state (one getAirconStat answer) or the full set of values for a command. */
+@NonNullByDefault
 public final class AirconState {
     public static final String[] MODES = { "auto", "cool", "heat", "dry", "fan_only" };
     public static final String[] FANS = { "auto", "quiet", "low", "medium", "high" };
@@ -23,12 +27,12 @@ public final class AirconState {
     public int modelNr;
     public boolean vacant;
     /** Indoor unit temperature (sensor in the housing), null if not reported. */
-    public Double indoorTemperature;
-    public Double outdoorTemperature;
+    public @Nullable Double indoorTemperature;
+    public @Nullable Double outdoorTemperature;
     /** Energy of the current run in kWh (0.25 steps; reset by the unit at power-on). */
-    public Double energyRunKwh;
+    public @Nullable Double energyRunKwh;
     /** Raw byte 12 of the state block (horizontal vane enable / 3D auto), null if absent. */
-    public Integer byte12;
+    public @Nullable Integer byte12;
 
     public AirconState copy() {
         AirconState s = new AirconState();

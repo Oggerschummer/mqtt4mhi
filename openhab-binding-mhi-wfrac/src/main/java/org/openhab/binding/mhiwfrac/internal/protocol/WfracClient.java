@@ -5,8 +5,12 @@
 package org.openhab.binding.mhiwfrac.internal.protocol;
 
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Set;
 
+import org.eclipse.jdt.annotation.NonNullByDefault;
+import org.eclipse.jdt.annotation.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -24,6 +28,7 @@ import com.google.gson.JsonObject;
  * AWS:  setAirconStat with operatorId "aws" (units that take no account).
  * </pre>
  */
+@NonNullByDefault
 public class WfracClient {
     public static final String API_VERSION = "1.0";
     public static final String API_VERSION_V2 = "2.0";
@@ -50,16 +55,17 @@ public class WfracClient {
     }
 
     /** The format that can really be sent: V2 needs the MAC to put in it. */
-    AccountMode effectiveMode(AccountMode requested) {
+    AccountMode effectiveMode(@Nullable AccountMode requested) {
         AccountMode mode = requested != null ? requested : accountMode;
-        if (mode == AccountMode.V2 && (mac == null || mac.isEmpty())) {
+        if (mode == AccountMode.V2 && mac.isEmpty()) {
             logger.warn("Account management V2 requested but MAC unknown; sending V1 format");
             return AccountMode.V1;
         }
         return mode;
     }
 
-    private JsonObject post(String command, JsonObject contents, AccountMode requested) throws IOException {
+    private JsonObject post(String command, @Nullable JsonObject contents, @Nullable AccountMode requested)
+            throws IOException {
         AccountMode mode = effectiveMode(requested);
         boolean v2 = V2_COMMANDS.contains(command) && mode == AccountMode.V2;
         String op;
@@ -99,11 +105,12 @@ public class WfracClient {
         return post("getAirconStat", null, null);
     }
 
-    private String accountId(AccountMode mode) {
+    private String accountId(@Nullable AccountMode mode) {
         return effectiveMode(mode) == AccountMode.V2 ? mac : operatorId;
     }
 
-    public JsonObject updateAccount(String airconId, String timezone, AccountMode requested) throws IOException {
+    public JsonObject updateAccount(String airconId, String timezone, @Nullable AccountMode requested)
+            throws IOException {
         AccountMode mode = effectiveMode(requested);
         String accountId = accountId(mode);
         logger.debug("Registering accountId={} on airconId={} (account management {})", accountId, airconId, mode.id());
@@ -117,11 +124,11 @@ public class WfracClient {
 
     /** Result of {@link #register}. */
     public static final class Registration {
-        public final Integer code;
+        public final @Nullable Integer code;
         public final AccountMode mode;
         public final boolean fallback;
 
-        Registration(Integer code, AccountMode mode, boolean fallback) {
+        Registration(@Nullable Integer code, AccountMode mode, boolean fallback) {
             this.code = code;
             this.mode = mode;
             this.fallback = fallback;
@@ -139,7 +146,7 @@ public class WfracClient {
             return new Registration(result, first, false);
         }
         AccountMode other = first == AccountMode.V2 ? AccountMode.V1 : AccountMode.V2;
-        if (other == AccountMode.V2 && (mac == null || mac.isEmpty())) {
+        if (other == AccountMode.V2 && mac.isEmpty()) {
             logger.warn("Registration refused with result {}; MAC unknown, cannot try V2", result);
             return new Registration(result, first, false);
         }
@@ -169,7 +176,7 @@ public class WfracClient {
 
     // ── JSON helpers ─────────────────────────────────────────────────────────
 
-    public static JsonObject contents(JsonObject raw) {
+    public static JsonObject contents(@Nullable JsonObject raw) {
         if (raw == null) {
             return new JsonObject();
         }
@@ -177,7 +184,7 @@ public class WfracClient {
         return c != null && c.isJsonObject() ? c.getAsJsonObject() : raw;
     }
 
-    public static Integer resultCode(JsonObject raw) {
+    public static @Nullable Integer resultCode(@Nullable JsonObject raw) {
         if (raw == null) {
             return null;
         }
@@ -192,7 +199,7 @@ public class WfracClient {
         }
     }
 
-    public static String str(JsonObject o, String key) {
+    public static String str(@Nullable JsonObject o, String key) {
         JsonElement e = o == null ? null : o.get(key);
         return e != null && e.isJsonPrimitive() ? e.getAsString() : "";
     }
@@ -222,8 +229,8 @@ public class WfracClient {
     }
 
     /** Trimmed non-empty remoteList entries of a getAirconStat answer. */
-    public static java.util.List<String> remoteList(JsonObject raw) {
-        java.util.List<String> out = new java.util.ArrayList<>();
+    public static List<String> remoteList(JsonObject raw) {
+        List<String> out = new ArrayList<>();
         JsonElement e = contents(raw).get("remoteList");
         if (e != null && e.isJsonArray()) {
             JsonArray a = e.getAsJsonArray();

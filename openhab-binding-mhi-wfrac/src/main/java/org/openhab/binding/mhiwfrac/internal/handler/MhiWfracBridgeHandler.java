@@ -9,6 +9,8 @@ import static org.openhab.binding.mhiwfrac.internal.MhiWfracBindingConstants.*;
 import java.util.Collection;
 import java.util.Set;
 
+import org.eclipse.jdt.annotation.NonNullByDefault;
+import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.binding.mhiwfrac.internal.MhiWfracBridgeConfiguration;
 import org.openhab.binding.mhiwfrac.internal.discovery.MhiWfracAirconDiscoveryService;
 import org.openhab.binding.mhiwfrac.internal.discovery.NetworkScanner;
@@ -30,11 +32,12 @@ import org.slf4j.LoggerFactory;
  * IP changes of known units.
  * It has no connection of its own and is ONLINE when its configuration is valid.
  */
+@NonNullByDefault
 public class MhiWfracBridgeHandler extends BaseBridgeHandler {
     private final Logger logger = LoggerFactory.getLogger(MhiWfracBridgeHandler.class);
     private volatile MhiWfracBridgeConfiguration config = new MhiWfracBridgeConfiguration();
     private volatile boolean configValid;
-    private volatile MhiWfracAirconDiscoveryService discoveryService;
+    private volatile @Nullable MhiWfracAirconDiscoveryService discoveryService;
     private final MDNSClient mdnsClient;
 
     public MhiWfracBridgeHandler(Bridge bridge, MDNSClient mdnsClient) {
@@ -45,7 +48,7 @@ public class MhiWfracBridgeHandler extends BaseBridgeHandler {
     @Override
     public void initialize() {
         MhiWfracBridgeConfiguration cfg = getConfigAs(MhiWfracBridgeConfiguration.class);
-        if (cfg.scanSubnets == null || cfg.scanSubnets.isBlank()) {
+        if (cfg.scanSubnets.isBlank()) {
             cfg.scanSubnets = "auto";
         }
         boolean wasValid = configValid;
@@ -89,7 +92,7 @@ public class MhiWfracBridgeHandler extends BaseBridgeHandler {
     }
 
     /** Set by the discovery service of this bridge (null when it goes away). */
-    public void setDiscoveryService(MhiWfracAirconDiscoveryService service) {
+    public void setDiscoveryService(@Nullable MhiWfracAirconDiscoveryService service) {
         discoveryService = service;
     }
 
@@ -104,9 +107,8 @@ public class MhiWfracBridgeHandler extends BaseBridgeHandler {
     }
 
     /**
-     * Called by the discovery (mDNS or network scan) for every module found. With {@code followIpChanges}, a known unit
-     * found at a
-     * new address gets its host updated.
+     * Called by the discovery (mDNS or network scan) for every module found. With {@code followIpChanges}, a known
+     * unit found at a new address gets its host updated.
      */
     public void unitFound(NetworkScanner.Found found) {
         if (!config.followIpChanges) {

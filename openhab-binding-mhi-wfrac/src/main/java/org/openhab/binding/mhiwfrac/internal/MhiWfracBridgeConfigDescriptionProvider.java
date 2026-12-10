@@ -12,6 +12,8 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
 
+import org.eclipse.jdt.annotation.NonNullByDefault;
+import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.core.config.core.ConfigDescription;
 import org.openhab.core.config.core.ConfigDescriptionBuilder;
 import org.openhab.core.config.core.ConfigDescriptionParameter;
@@ -37,6 +39,7 @@ import org.osgi.service.component.annotations.Reference;
  * opened again. Settings already stored are kept either way.
  */
 @Component(service = ConfigDescriptionProvider.class)
+@NonNullByDefault
 public class MhiWfracBridgeConfigDescriptionProvider implements ConfigDescriptionProvider {
     static final String GROUP_SCAN = "scan";
 
@@ -80,12 +83,12 @@ public class MhiWfracBridgeConfigDescriptionProvider implements ConfigDescriptio
     }
 
     @Override
-    public Collection<ConfigDescription> getConfigDescriptions(Locale locale) {
+    public Collection<ConfigDescription> getConfigDescriptions(@Nullable Locale locale) {
         return List.of(); // only bridge-specific descriptions, served on request
     }
 
     @Override
-    public ConfigDescription getConfigDescription(URI uri, Locale locale) {
+    public @Nullable ConfigDescription getConfigDescription(URI uri, @Nullable Locale locale) {
         if (!"thing".equals(uri.getScheme())) {
             return null;
         }
@@ -104,7 +107,7 @@ public class MhiWfracBridgeConfigDescriptionProvider implements ConfigDescriptio
     }
 
     /** Value of {@code useMdns}: on unless explicitly false (missing = default = on). */
-    static boolean useMdns(Object value) {
+    static boolean useMdns(@Nullable Object value) {
         return !(Boolean.FALSE.equals(value) || "false".equalsIgnoreCase(String.valueOf(value)));
     }
 }

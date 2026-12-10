@@ -26,6 +26,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.function.Consumer;
 
+import org.eclipse.jdt.annotation.NonNullByDefault;
+import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.binding.mhiwfrac.internal.protocol.HttpWfracTransport;
 import org.openhab.binding.mhiwfrac.internal.protocol.WfracClient;
 import org.slf4j.Logger;
@@ -37,6 +39,7 @@ import com.google.gson.JsonObject;
  * Probes hosts on the WF-RAC port. A host counts as WF-RAC module only if it answers getDeviceInfo with
  * an airconId. Independent of openHAB so it can be tested.
  */
+@NonNullByDefault
 public class NetworkScanner {
     /** Upper bound of hosts per scan (a /20). */
     public static final int MAX_HOSTS = 4096;
@@ -60,7 +63,7 @@ public class NetworkScanner {
     }
 
     private final Logger logger = LoggerFactory.getLogger(NetworkScanner.class);
-    private volatile ExecutorService pool;
+    private volatile @Nullable ExecutorService pool;
 
     /**
      * Scans {@code hosts} and reports each module as soon as it is found.
@@ -129,6 +132,7 @@ public class NetworkScanner {
         }
     }
 
+    @Nullable
     Found probe(String host, int port, int connectTimeoutMs, int probeTimeoutMs) {
         try (Socket s = new Socket()) {
             s.connect(new InetSocketAddress(host, port), connectTimeoutMs);
@@ -159,7 +163,7 @@ public class NetworkScanner {
      *
      * @throws IllegalArgumentException on a malformed entry or more than {@link #MAX_HOSTS} hosts
      */
-    public static List<String> hostsFor(String subnets) {
+    public static List<String> hostsFor(@Nullable String subnets) {
         if (subnets == null || subnets.isBlank()) {
             return localHosts();
         }
@@ -242,7 +246,7 @@ public class NetworkScanner {
         return hosts;
     }
 
-    static byte[] parseIPv4(String s) {
+    static byte @Nullable [] parseIPv4(String s) {
         String[] p = s.trim().split("\\.");
         if (p.length != 4) {
             return null;
