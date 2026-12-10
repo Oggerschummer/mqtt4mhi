@@ -4,11 +4,16 @@
  */
 package org.openhab.binding.mhiwfrac.internal;
 
-/** Configuration of the bridge: network scan and defaults for its aircon things. */
+/** Configuration of the bridge: discovery (mDNS or network scan) and defaults for its aircon things. */
 public class MhiWfracBridgeConfiguration {
     /**
-     * Comma-separated subnets (CIDR), single IPv4 addresses and/or "auto" (the openHAB host's own
-     * networks). Empty = "auto".
+     * Find modules by their mDNS announcements (default). When on, the network scan settings below are not
+     * used and no network scan runs.
+     */
+    public boolean useMdns = true;
+    /**
+     * Network scan, only with {@code useMdns} off: comma-separated subnets (CIDR), single IPv4 addresses
+     * and/or "auto" (the openHAB host's own networks). Empty = "auto".
      */
     public String scanSubnets = MhiWfracBindingConstants.DEFAULT_SCAN_SUBNETS;
     public int scanPort = MhiWfracBindingConstants.DEFAULT_PORT;
@@ -16,7 +21,7 @@ public class MhiWfracBridgeConfiguration {
     public int connectTimeout = 1500;
     /** Background scan interval in minutes; 0 = off. */
     public int backgroundScan = 30;
-    /** Update the host of a known unit when the scan finds it at a new address. */
+    /** Update the host of a known unit when discovery finds it at a new address. */
     public boolean followIpChanges = true;
     /** Default poll interval of the aircon things in s. */
     public int refreshInterval = 30;

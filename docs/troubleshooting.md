@@ -15,10 +15,12 @@
    An answer with `airconId` means the unit is reachable.
 2. Is the unit's network in the search range?
    - mqtt4mhi: `DISCOVERY_SCAN_SUBNETS` (default `192.168.0.0/24,192.168.1.0/24`)
-   - Binding: bridge setting *Subnets* (default `auto, 192.168.0.0/24, 192.168.1.0/24`)
-3. Docker: mqtt4mhi needs `network_mode: host`. For the binding, an openHAB container
-   without host networking only sees its own network with `auto`; the listed ranges are
-   still searched.
+   - Binding with mDNS (default): only units in openHAB's own network announce themselves to
+     it. Units in another network: switch off *Use mDNS Announcements for Discovery* on the
+     bridge and set *Subnets* (default `auto, 192.168.0.0/24, 192.168.1.0/24`).
+3. Docker: mqtt4mhi needs `network_mode: host`. The binding's mDNS discovery also needs an
+   openHAB container with host networking. Without it, use the network scan: `auto` then only
+   covers the container's own network; the listed ranges are still searched.
 
 ## A unit shows "offline"
 

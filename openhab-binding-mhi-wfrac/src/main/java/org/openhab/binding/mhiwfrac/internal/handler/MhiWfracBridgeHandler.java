@@ -12,6 +12,7 @@ import java.util.Set;
 import org.openhab.binding.mhiwfrac.internal.MhiWfracBridgeConfiguration;
 import org.openhab.binding.mhiwfrac.internal.discovery.MhiWfracAirconDiscoveryService;
 import org.openhab.binding.mhiwfrac.internal.discovery.NetworkScanner;
+import org.openhab.core.io.transport.mdns.MDNSClient;
 import org.openhab.core.thing.Bridge;
 import org.openhab.core.thing.ChannelUID;
 import org.openhab.core.thing.Thing;
@@ -25,8 +26,9 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * WF-RAC bridge: holds the scan settings and the defaults (poll interval, timeout) of its aircon things,
- * runs the scan through {@link MhiWfracAirconDiscoveryService} and follows IP changes of known units.
+ * WF-RAC bridge: holds the discovery settings (mDNS or network scan) and the defaults (poll interval,
+ * timeout) of its aircon things, discovers units through {@link MhiWfracAirconDiscoveryService} and follows
+ * IP changes of known units.
  * It has no connection of its own and is ONLINE when its configuration is valid.
  */
 public class MhiWfracBridgeHandler extends BaseBridgeHandler {
@@ -34,9 +36,11 @@ public class MhiWfracBridgeHandler extends BaseBridgeHandler {
     private volatile MhiWfracBridgeConfiguration config = new MhiWfracBridgeConfiguration();
     private volatile boolean configValid;
     private volatile MhiWfracAirconDiscoveryService discoveryService;
+    private final MDNSClient mdnsClient;
 
-    public MhiWfracBridgeHandler(Bridge bridge) {
+    public MhiWfracBridgeHandler(Bridge bridge, MDNSClient mdnsClient) {
         super(bridge);
+        this.mdnsClient = mdnsClient;
     }
 
     @Override
@@ -47,11 +51,14 @@ public class MhiWfracBridgeHandler extends BaseBridgeHandler {
         }
         boolean wasValid = configValid;
         configValid = false;
-        try {
-            NetworkScanner.hostsFor(cfg.scanSubnets);
-        } catch (IllegalArgumentException e) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR, "scanSubnets: " + e.getMessage());
-            return;
+        if (!cfg.useMdns) {
+            try {
+                NetworkScanner.hostsFor(cfg.scanSubnets);
+            } catch (IllegalArgumentException e) {
+                updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR,
+                        "scanSubnets: " + e.getMessage());
+                return;
+            }
         }
         boolean changed = wasValid;
         config = cfg;
@@ -59,7 +66,7 @@ public class MhiWfracBridgeHandler extends BaseBridgeHandler {
         updateOnlineStatus();
         MhiWfracAirconDiscoveryService ds = discoveryService;
         if (ds != null) {
-            ds.scanSoon(); // (new) settings: look for units right away
+            ds.applySettings(); // (new) settings: switch mDNS / scan and look for units right away
         }
         if (changed) {
             // settings changed: running aircon things take over the new defaults
@@ -87,6 +94,11 @@ public class MhiWfracBridgeHandler extends BaseBridgeHandler {
         discoveryService = service;
     }
 
+    /** openHAB's shared mDNS client, used by the discovery service when {@code useMdns} is on. */
+    public MDNSClient getMdnsClient() {
+        return mdnsClient;
+    }
+
     /** Current bridge settings (defaults applied). */
     public MhiWfracBridgeConfiguration getBridgeConfig() {
         return config;
@@ -111,7 +123,8 @@ public class MhiWfracBridgeHandler extends BaseBridgeHandler {
     }
 
     /**
-     * Called by the scan for every module found. With {@code followIpChanges}, a known unit found at a
+     * Called by the discovery (mDNS or network scan) for every module found. With {@code followIpChanges}, a known unit
+     * found at a
      * new address gets its host updated.
      */
     public void unitFound(NetworkScanner.Found found) {

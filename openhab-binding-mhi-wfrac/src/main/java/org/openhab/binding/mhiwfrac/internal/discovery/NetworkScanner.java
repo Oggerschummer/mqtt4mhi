@@ -17,10 +17,13 @@ import java.util.Enumeration;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.function.Consumer;
 
 import org.openhab.binding.mhiwfrac.internal.protocol.HttpWfracTransport;
@@ -82,10 +85,10 @@ public class NetworkScanner {
                 }));
             }
             for (Future<?> f : futures) {
-                try {
-                    f.get();
-                } catch (Exception e) {
-                    // cancelled or failed probe: ignore
+                if (!await(p, f)) {
+                    // cancelled: probes dropped from the queue by shutdownNow() would never complete
+                    futures.forEach(x -> x.cancel(true));
+                    break;
                 }
             }
         } finally {
@@ -99,7 +102,26 @@ public class NetworkScanner {
         }
     }
 
-    /** Aborts a running scan. */
+    /** Waits for one probe; false once the scan was cancelled. */
+    private static boolean await(ExecutorService p, Future<?> f) {
+        while (true) {
+            try {
+                f.get(500, TimeUnit.MILLISECONDS);
+                return true;
+            } catch (TimeoutException e) {
+                if (p.isShutdown()) {
+                    return false;
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return false;
+            } catch (ExecutionException | CancellationException e) {
+                return !p.isShutdown(); // failed probe: ignore
+            }
+        }
+    }
+
+    /** Aborts a running scan; {@link #scan} returns within a few seconds. */
     public void cancel() {
         ExecutorService p = pool;
         if (p != null) {

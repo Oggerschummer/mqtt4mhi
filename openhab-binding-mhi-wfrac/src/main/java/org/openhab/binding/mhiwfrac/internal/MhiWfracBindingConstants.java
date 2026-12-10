@@ -19,6 +19,12 @@ public final class MhiWfracBindingConstants {
 
     public static final int DEFAULT_PORT = 51443;
 
+    /** mDNS service type the WF-RAC modules announce themselves with (host name {@code <mac>.local}). */
+    public static final String MDNS_SERVICE_TYPE = "_beaver._tcp.local.";
+
+    // bridge config parameters
+    public static final String CONFIG_USE_MDNS = "useMdns";
+
     // config parameters
     public static final String CONFIG_HOST = "host";
     public static final String CONFIG_PORT = "port";

@@ -2,6 +2,24 @@
 
 Versioning: `MAJOR.MINOR.PATCH`.
 
+## 1.1.0 – unreleased
+
+### Added
+- Discovery by mDNS announcements (`_beaver._tcp.local.`), the new default: units and new
+  IP addresses are picked up as soon as they announce themselves; a manual scan sends one
+  mDNS query. Bridge setting *Use mDNS Announcements for Discovery* (`useMdns`, default on).
+
+### Changed
+- With mDNS on, no network scan runs. The network scan settings (`scanSubnets`,
+  `backgroundScan`, `scanPort`, `connectTimeout`) apply and are shown only with `useMdns` off.
+- Existing bridges switch to mDNS on update; switch it off to keep scanning.
+- Channel `mode` is now labelled *Operating Mode*, has a description and is an advanced channel
+  (shown with *Show advanced*), as *HVAC Mode* covers power and mode in one channel. Links are kept.
+
+### Fixed
+- A network scan that was cancelled (settings changed, bridge switched to mDNS) never
+  finished: no further scan could start and one of openHAB's discovery threads stayed blocked.
+
 ## 1.0.1 – 2026-12-10
 
 ### Changed
