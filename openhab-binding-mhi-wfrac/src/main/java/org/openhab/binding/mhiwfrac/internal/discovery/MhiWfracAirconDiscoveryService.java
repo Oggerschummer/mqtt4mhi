@@ -90,11 +90,16 @@ public class MhiWfracAirconDiscoveryService
      * and looks for units in a few seconds.
      */
     public void applySettings() {
+        scanner.cancel(); // a network scan still running with the old settings; it ends within seconds
         if (thingHandler.getBridgeConfig().useMdns) {
-            scanner.cancel(); // a network scan still running from before the switch
             startMdns();
         } else {
             stopMdns();
+        }
+        // a job still busy with the old settings (e.g. the scan just cancelled) must not swallow this one
+        ScheduledFuture<?> job = soonJob;
+        if (job != null) {
+            job.cancel(false);
         }
         scanSoon();
     }
