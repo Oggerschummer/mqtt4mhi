@@ -45,33 +45,36 @@ Without a working bridge the air conditioners are offline.
 ## First setup
 
 1. *Things → Inbox* shows **WF-RAC Bridge**. Add it (the suggested ID is fine).
-2. About 10 s later the bridge searches the network. The units appear in the inbox as
-   `WF-RAC <ip>`. Add them.
+2. The units announce themselves in the network (mDNS); a few seconds later they appear in
+   the inbox as `WF-RAC <ip>`. Add them.
 3. Each unit registers itself and goes ONLINE. Link items to the channels.
 
-Units not found? By default the bridge searches openHAB's own network plus `192.168.0.x`
-and `192.168.1.x`. If your units are elsewhere, add their network to the bridge setting
-*Subnets* – the bridge searches again right after you save. More: [Troubleshooting](../docs/troubleshooting.md).
+Units not found? mDNS only reaches units in openHAB's own network. If your units are in
+another network, or don't show up, switch off *Use mDNS Announcements for Discovery* on the
+bridge: the bridge then scans the network instead (see [Network scan](#network-scan-instead-of-mdns)).
+More: [Troubleshooting](../docs/troubleshooting.md).
 
 ## Everyday use
 
-- **Searching again:** *Things → + → MHI WF-RAC Binding* or *Inbox → Scan*. The bridge also
-  searches by itself every 30 minutes.
-- **New IP address:** the bridge finds the unit at its new address and updates the thing.
+- **Searching again:** *Things → + → MHI WF-RAC Binding* or *Inbox → Scan*. With mDNS this
+  asks the network once; new units also show up by themselves.
+- **New IP address:** the unit announces its new address and the bridge updates the thing.
 - **Using the Smart M-Air app at the same time:** fine, see [Devices and firmware](../docs/devices-and-firmware.md).
 - **Several commands at once** (e.g. a rule setting mode and temperature) are sent to the
   unit together.
 - **One bridge is enough.** Each bridge searches on its own, so a second bridge shows every
   unit twice in the inbox.
 
-### Switching off the periodic search
+### Network scan instead of mDNS
 
-Set *Background Scan* on the bridge to `0`
-(*Settings → Things → WF-RAC Bridge → Configuration → Network Scan*). Then:
+Switch off *Use mDNS Announcements for Discovery* on the bridge
+(*Settings → Things → WF-RAC Bridge → Configuration → Discovery*), save, and open the bridge
+again: the *Network Scan* settings appear. The bridge then probes the listed networks: once
+after it starts or after you save its settings, by hand, and every *Background Scan*
+minutes (default 30).
 
-- the bridge still searches once after it starts or after you save its settings;
-- you can still search by hand;
-- a unit with a new IP address is only found when you search; until then it is offline.
+To switch off the periodic scan, set *Background Scan* to `0`. Then a unit with a new IP
+address is only found when you search; until then it is offline.
 
 ## Settings
 
@@ -79,11 +82,17 @@ Set *Background Scan* on the bridge to `0`
 
 | Setting | Default | What it does |
 |---|---|---|
-| Subnets (`scanSubnets`) | `auto, 192.168.0.0/24, 192.168.1.0/24` | Where to search, comma-separated: `auto` (openHAB's own networks), networks like `10.0.5.0/24`, or single addresses like `192.168.xxx.xxx`. Empty = `auto`. Up to 4096 addresses. |
-| Background Scan (`backgroundScan`) | 30 min | How often to search; `0` = off |
+| Use mDNS Announcements for Discovery (`useMdns`) | on | Find units by their announcements in openHAB's network; no network scan runs. Off: scan the networks below instead. |
 | Follow IP Changes (`followIpChanges`) | on | Update a unit's address when it is found elsewhere |
 | Refresh Interval (`refreshInterval`) | 30 s | How often each unit is updated (min. 10 s) |
 | Timeout (`timeout`) | 10 s | How long to wait for a unit's answer. After 3 missed updates the unit is offline. |
+
+Only with mDNS off (group *Network Scan*):
+
+| Setting | Default | What it does |
+|---|---|---|
+| Subnets (`scanSubnets`) | `auto, 192.168.0.0/24, 192.168.1.0/24` | Where to search, comma-separated: `auto` (openHAB's own networks), networks like `10.0.5.0/24`, or single addresses like `192.168.xxx.xxx`. Empty = `auto`. Up to 4096 addresses. |
+| Background Scan (`backgroundScan`) | 30 min | How often to search; `0` = off |
 | Port (`scanPort`) | 51443 | Port of the units (advanced) |
 | Connect Timeout (`connectTimeout`) | 1500 ms | Wait time per address while searching (advanced) |
 
@@ -125,7 +134,7 @@ On a multi-split every running indoor unit reports the energy of the whole outdo
 ## Text configuration (`.things`)
 
 ```
-Bridge mhi-wfrac:bridge:home "WF-RAC Bridge" [ scanSubnets="auto, 192.168.1.0/24" ] {
+Bridge mhi-wfrac:bridge:home "WF-RAC Bridge" [ useMdns=false, scanSubnets="auto, 192.168.1.0/24" ] {
     Thing aircon wohnen "Klima Wohnen" [ host="192.168.xxx.xxx" ]
 }
 ```

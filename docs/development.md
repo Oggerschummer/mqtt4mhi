@@ -65,8 +65,9 @@ re-sent with every command. Any other byte-12 value clears the flag.
 | Package | Content |
 |---|---|
 | `internal.protocol` | codec, client, account handling, simulator-testable `WfracDevice` (no openHAB dependency) |
-| `internal.handler` | `MhiWfracBridgeHandler` (settings, scan trigger, IP following), `MhiWfracHandler` (one unit) |
-| `internal.discovery` | bridge offer (ID stored once in openHAB's storage), per-bridge network scan |
+| `internal` | handler factory, constants, `MhiWfracBridgeConfigDescriptionProvider` (adds the scan settings to a bridge with `useMdns` off) |
+| `internal.handler` | `MhiWfracBridgeHandler` (settings, discovery trigger, IP following), `MhiWfracHandler` (one unit) |
+| `internal.discovery` | bridge offer (ID stored once in openHAB's storage), per-bridge discovery: mDNS listener on `_beaver._tcp.local.` (default) or network scan |
 
 - Commands arriving within 300 ms are combined into one `setAirconStat`.
 - REFRESH commands for all channels are combined into one poll.
@@ -88,8 +89,8 @@ the 5.2.5 jar as artifact `mhi-wfrac-binding`.
 
 **Testing a running openHAB without units:** `openhab-binding-mhi-wfrac/tools/fake_unit_server.py`
 serves the simulated unit over HTTP. Several units: one process each on its own loopback
-address (`--bind 127.0.0.2 --mac AABBCCFFFFFF`, …), and the bridge's *Subnets* set to these
-addresses.
+address (`--bind 127.0.0.2 --mac AABBCCFFFFFF`, …), and the bridge's mDNS switched off and
+its *Subnets* set to these addresses (the simulator does not announce itself).
 
 ## Building the binding
 
