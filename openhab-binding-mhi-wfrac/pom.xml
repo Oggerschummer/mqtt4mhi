@@ -134,7 +134,14 @@
         <executions>
           <execution>
             <id>sat-all</id>
-            <phase>none</phase>
+            <!-- openHAB's static code analysis (Checkstyle, PMD, SpotBugs) with the rules of openhab-addons;
+                 the header check expects this project's MIT header -->
+            <phase>verify</phase>
+            <configuration>
+              <checkstyleProperties>${project.basedir}/tools/static-code-analysis/checkstyle/ruleset.properties</checkstyleProperties>
+              <checkstyleFilter>${project.basedir}/tools/static-code-analysis/checkstyle/suppressions.xml</checkstyleFilter>
+              <spotbugsExclude>${project.basedir}/tools/static-code-analysis/spotbugs/suppressions.xml</spotbugsExclude>
+            </configuration>
           </execution>
         </executions>
       </plugin>

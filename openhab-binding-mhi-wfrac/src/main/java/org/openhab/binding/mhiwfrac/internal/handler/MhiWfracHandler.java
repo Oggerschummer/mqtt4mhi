@@ -226,7 +226,7 @@ public class MhiWfracHandler extends BaseThingHandler {
     }
 
     private void handleFailure(WfracDevice d, Exception e) {
-        if (device != d) {
+        if (device != d) { // NOPMD: identity, is d still this handler's device?
             return; // handler disposed or re-initialised meanwhile
         }
         if (!d.isEnrolled()) {
@@ -239,7 +239,7 @@ public class MhiWfracHandler extends BaseThingHandler {
     }
 
     private void publish(WfracDevice d, WfracDevice.PollResult r) {
-        if (device != d) {
+        if (device != d) { // NOPMD: identity, is d still this handler's device?
             return; // handler disposed or re-initialised meanwhile
         }
         AirconState s = r.state;

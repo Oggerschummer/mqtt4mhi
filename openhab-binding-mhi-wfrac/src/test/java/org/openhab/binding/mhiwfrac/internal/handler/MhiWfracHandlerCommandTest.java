@@ -72,12 +72,12 @@ class MhiWfracHandlerCommandTest {
         Locale before = Locale.getDefault();
         try {
             // in Turkish, "I".toLowerCase() is a dotless ı: "HIGH" would become "hıgh"
-            Locale.setDefault(Locale.forLanguageTag("tr-TR"));
+            Locale.setDefault(Locale.forLanguageTag("tr-TR")); // NOPMD: the test needs a Turkish default
             assertEquals("high", changes(CH_FAN, new StringType("HIGH")).fan);
             assertEquals("middle", changes(CH_VANE_VERTICAL, new StringType("MIDDLE")).vaneVertical);
             assertEquals("fan_only", changes(CH_HVAC_MODE, new StringType("FAN_ONLY")).mode);
         } finally {
-            Locale.setDefault(before);
+            Locale.setDefault(before); // NOPMD
         }
     }
 
