@@ -9,7 +9,7 @@ Controls Mitsubishi Heavy Industries air conditioners with the WF-RAC Wi-Fi modu
 |---|---|
 | openHAB | 5.2.x |
 | Binding ID | `mhi-wfrac` |
-| Version | see [`VERSION`](VERSION) · [CHANGELOG](CHANGELOG.md) |
+| Version | see [`pom.xml`](pom.xml) · [CHANGELOG](CHANGELOG.md) |
 
 ## Download
 
@@ -140,7 +140,6 @@ no extra account) and *Energy Total* starts at 0. Things created in the UI keep 
 
 ## Known limitations
 
-- Fan level "powerful" and vane "swing" are not offered (same as mqtt4mhi).
 - Not every module firmware has been tested with Java's encryption; if the secure
   connection fails, the binding falls back to an unencrypted one.
 
@@ -151,7 +150,6 @@ WF-RAC protocol and the behaviour of the modules. Many thanks to the contributor
 [Home Assistant community thread](https://community.home-assistant.io/t/mitsubishi-wifi-module-wf-rac-smart-m-air/411025),
 the [ioBroker protocol notes](https://forum.iobroker.net/assets/uploads/files/1671273723273-mitsubishi-wf-rac.txt),
 [jeatheak/Mitsubishi-WF-RAC-Integration](https://github.com/jeatheak/Mitsubishi-WF-RAC-Integration),
-[echoromeo/wfrac](https://github.com/echoromeo/wfrac),
 [KRomstedt/wfrac](https://github.com/KRomstedt/wfrac),
 [d4rkd0s/WF-RAC](https://github.com/d4rkd0s/WF-RAC) and
 [blues-sechseck/Mitsubishi-WF-RAC-Integration](https://github.com/blues-sechseck/Mitsubishi-WF-RAC-Integration) /

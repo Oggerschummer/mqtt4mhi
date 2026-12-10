@@ -15,22 +15,26 @@ import org.openhab.core.common.registry.RegistryChangeListener;
 import org.openhab.core.config.discovery.AbstractDiscoveryService;
 import org.openhab.core.config.discovery.DiscoveryResult;
 import org.openhab.core.config.discovery.DiscoveryResultBuilder;
+import org.openhab.core.config.discovery.DiscoveryService;
 import org.openhab.core.config.discovery.inbox.Inbox;
 import org.openhab.core.storage.Storage;
 import org.openhab.core.storage.StorageService;
 import org.openhab.core.thing.Thing;
 import org.openhab.core.thing.ThingRegistry;
 import org.openhab.core.thing.ThingUID;
+import org.osgi.service.component.annotations.Activate;
+import org.osgi.service.component.annotations.Component;
+import org.osgi.service.component.annotations.Deactivate;
+import org.osgi.service.component.annotations.Modified;
+import org.osgi.service.component.annotations.Reference;
 
 /**
  * Offers the WF-RAC bridge in the inbox as long as no WF-RAC bridge exists (whatever its ID). The bridge
  * has no network address of its own; it holds the scan settings and the defaults of its air
  * conditioners. Its ID (10 hex digits) is created once and kept in openHAB's storage (JSON DB in
  * userdata), so it stays the same across restarts (it does not depend on openHAB's uuid file).
- *
- * Declared in OSGI-INF/org.openhab.binding.mhiwfrac.bridgediscovery.xml (constructor injection of
- * {@link ThingRegistry}, {@link Inbox} and {@link StorageService}).
  */
+@Component(configurationPid = "discovery.mhi-wfrac", service = DiscoveryService.class)
 public class MhiWfracBridgeDiscoveryService extends AbstractDiscoveryService {
     private final ThingRegistry thingRegistry;
     private final Inbox inbox;
@@ -57,7 +61,9 @@ public class MhiWfracBridgeDiscoveryService extends AbstractDiscoveryService {
         }
     };
 
-    public MhiWfracBridgeDiscoveryService(ThingRegistry thingRegistry, Inbox inbox, StorageService storageService) {
+    @Activate
+    public MhiWfracBridgeDiscoveryService(@Reference ThingRegistry thingRegistry, @Reference Inbox inbox,
+            @Reference StorageService storageService) {
         super(Set.of(THING_TYPE_BRIDGE), 5, true);
         this.thingRegistry = thingRegistry;
         this.inbox = inbox;
@@ -65,17 +71,20 @@ public class MhiWfracBridgeDiscoveryService extends AbstractDiscoveryService {
     }
 
     @Override
+    @Activate
     protected void activate(Map<String, Object> config) {
         thingRegistry.addRegistryChangeListener(listener);
         super.activate(config);
     }
 
     @Override
+    @Modified
     protected void modified(Map<String, Object> config) {
         super.modified(config);
     }
 
     @Override
+    @Deactivate
     protected void deactivate() {
         thingRegistry.removeRegistryChangeListener(listener);
         super.deactivate();
@@ -127,14 +136,14 @@ public class MhiWfracBridgeDiscoveryService extends AbstractDiscoveryService {
         }
         ThingUID uid = new ThingUID(THING_TYPE_BRIDGE, bridgeId());
         withdraw(uid); // drop stale offers, e.g. "local" of earlier builds
-        thingDiscovered(DiscoveryResultBuilder.create(uid).withThingType(THING_TYPE_BRIDGE)
-                .withLabel("WF-RAC Bridge").build());
+        thingDiscovered(
+                DiscoveryResultBuilder.create(uid).withThingType(THING_TYPE_BRIDGE).withLabel("WF-RAC Bridge").build());
     }
 
     /** Removes bridge offers from the inbox, except {@code keep}. */
     private void withdraw(ThingUID keep) {
         removeOlderResults(Instant.now().plusSeconds(1));
-        inbox.stream().filter(r -> THING_TYPE_BRIDGE.equals(r.getThingTypeUID()))
-                .map(DiscoveryResult::getThingUID).filter(u -> !u.equals(keep)).toList().forEach(inbox::remove);
+        inbox.stream().filter(r -> THING_TYPE_BRIDGE.equals(r.getThingTypeUID())).map(DiscoveryResult::getThingUID)
+                .filter(u -> !u.equals(keep)).toList().forEach(inbox::remove);
     }
 }

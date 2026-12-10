@@ -294,8 +294,7 @@ public class WfracDevice {
             p.put(K_MCU, fw.mcu);
             store.put(p);
         }
-        AccountMode desired = accountFallback && accountMode != null ? accountMode
-                : fw.accountMode(state.modelNr);
+        AccountMode desired = accountFallback && accountMode != null ? accountMode : fw.accountMode(state.modelNr);
         if (desired != accountMode) {
             logger.info("Account management for {}: {} -> {} (firmware {})", airconId,
                     accountMode == null ? "<undetermined>" : accountMode.id(), desired.id(), fw);
@@ -386,8 +385,7 @@ public class WfracDevice {
                 if (fresh != null) {
                     lastState = state = fresh;
                 } else {
-                    logger.warn("State refresh before command returned no state for {}; using cached state",
-                            airconId);
+                    logger.warn("State refresh before command returned no state for {}; using cached state", airconId);
                 }
             } catch (IOException e) {
                 logger.warn("State refresh before command failed for {}: {}; using cached state", airconId,
@@ -407,8 +405,7 @@ public class WfracDevice {
             if (code == null || code != 0) {
                 logger.warn("setAirconStat for {} answered result {}", airconId, code);
             }
-            lastCommandDebug = "{\"changes\":\"" + changes + "\",\"result\":" + code + ",\"blob\":\"" + blob
-                    + "\"}";
+            lastCommandDebug = "{\"changes\":\"" + changes + "\",\"result\":" + code + ",\"blob\":\"" + blob + "\"}";
             return poll();
         } finally {
             lock.unlock();

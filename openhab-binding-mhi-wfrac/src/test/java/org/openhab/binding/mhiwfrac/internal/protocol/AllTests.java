@@ -1,5 +1,5 @@
 /*
- * mhi-wfrac openHAB binding – tests (no framework needed; run by build.sh).
+ * mhi-wfrac openHAB binding – tests, run under JUnit 5 by {@link ProtocolTest}.
  * Ports the protocol/account tests of mqtt4mhi and runs differential codec vectors generated from the
  * Python implementation (tools/gen_vectors.py).
  * SPDX-License-Identifier: MIT (see LICENSE in the repository root)
@@ -22,16 +22,15 @@ import com.google.gson.JsonParser;
 
 public final class AllTests {
     private static final String MAC = FakeUnit.MAC;
-    private static int passed;
-    private static final List<String> failures = new ArrayList<>();
     private static Path vectorsFile;
 
     interface Test {
         void run() throws Exception;
     }
 
-    public static void main(String[] args) {
-        vectorsFile = Path.of(args.length > 0 ? args[0] : "src/test/resources/vectors.json");
+    /** All tests by name, in run order; run by {@link ProtocolTest} (JUnit 5). */
+    static Map<String, Test> tests(Path vectors) {
+        vectorsFile = vectors;
         Map<String, Test> tests = new LinkedHashMap<>();
         // codec – differential against Python
         tests.put("vectors_decode", AllTests::vectorsDecode);
@@ -73,20 +72,7 @@ public final class AllTests {
         tests.put("scan_subnets_rejects_invalid", AllTests::scanSubnetsInvalid);
         tests.put("scan_subnets_auto_and_default", AllTests::scanSubnetsAuto);
         tests.put("bridge_id_random_hex", AllTests::bridgeId);
-
-        for (Map.Entry<String, Test> t : tests.entrySet()) {
-            try {
-                t.getValue().run();
-                passed++;
-                System.out.println("PASS " + t.getKey());
-            } catch (Throwable e) {
-                failures.add(t.getKey());
-                System.out.println("FAIL " + t.getKey() + ": " + e);
-                e.printStackTrace(System.out);
-            }
-        }
-        System.out.println(passed + " passed, " + failures.size() + " failed");
-        System.exit(failures.isEmpty() ? 0 : 1);
+        return tests;
     }
 
     // ── helpers ──────────────────────────────────────────────────────────────
@@ -618,8 +604,7 @@ public final class AllTests {
         eq("192.168.1.33", h.get(0), "first host");
         eq("192.168.1.46", h.get(13), "last host");
         eq("192.168.1.20", h.get(14), "single address");
-        eq(4094, org.openhab.binding.mhiwfrac.internal.discovery.NetworkScanner.hostsFor("10.0.0.0/20").size(),
-                "/20");
+        eq(4094, org.openhab.binding.mhiwfrac.internal.discovery.NetworkScanner.hostsFor("10.0.0.0/20").size(), "/20");
         eq(List.of("10.0.0.7"), org.openhab.binding.mhiwfrac.internal.discovery.NetworkScanner.hostsFor("10.0.0.7/32"),
                 "/32");
     }

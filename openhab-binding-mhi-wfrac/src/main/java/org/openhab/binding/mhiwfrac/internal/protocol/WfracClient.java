@@ -106,8 +106,7 @@ public class WfracClient {
     public JsonObject updateAccount(String airconId, String timezone, AccountMode requested) throws IOException {
         AccountMode mode = effectiveMode(requested);
         String accountId = accountId(mode);
-        logger.debug("Registering accountId={} on airconId={} (account management {})", accountId, airconId,
-                mode.id());
+        logger.debug("Registering accountId={} on airconId={} (account management {})", accountId, airconId, mode.id());
         JsonObject c = new JsonObject();
         c.addProperty("accountId", accountId);
         c.addProperty("airconId", airconId);

@@ -12,8 +12,7 @@ This page lists every source and what was taken from it.
 |---|--------|----------------------|
 | 1 | [HA Community – Mitsubishi WF-RAC Smart M-Air](https://community.home-assistant.io/t/mitsubishi-wifi-module-wf-rac-smart-m-air/411025) | Primary protocol reverse-engineering thread. HTTP API endpoints, JSON body format, `airconStat` byte layout, CRC16-CCITT calculation, and `updateAccountInfo` / `deleteAccountInfo` operator-ID registration flow. |
 | 2 | [ioBroker Forum – WF-RAC protocol notes](https://forum.iobroker.net/assets/uploads/files/1671273723273-mitsubishi-wf-rac.txt) | Byte-level documentation of `airconStat` and `airconStatCmd`/`airconStatRecv` blobs, temperature lookup tables, mode/fan/vane encodings. |
-| 3 | [echoromeo/wfrac](https://github.com/echoromeo/wfrac) — *MIT licence* | Open-source aiohttp-based WF-RAC client. Directly informed `_crc16_ccitt`, `build_update`, and the `normalize_status` decode logic in `wfrac.py`. |
-| 4 | [jeatheak/Mitsubishi-WF-RAC-Integration](https://github.com/jeatheak/Mitsubishi-WF-RAC-Integration) — *MIT licence* | Home Assistant custom component. `rac_parser.py` is referenced as the canonical encoding reference for `airconStatCmd`/`airconStatRecv` byte construction. |
+| 4 | [jeatheak/Mitsubishi-WF-RAC-Integration](https://github.com/jeatheak/Mitsubishi-WF-RAC-Integration) (now [blues-sechseck/Mitsubishi-WF-RAC-Integration](https://github.com/blues-sechseck/Mitsubishi-WF-RAC-Integration)) — *MIT licence* | Home Assistant custom component. `rac_parser.py` is the canonical encoding reference for `airconStatCmd`/`airconStatRecv` byte construction. The temperature lookup tables, `_crc16_ccitt`, `build_update` and the `airconStat` decoding in `wfrac.py` (and their Java port) are derived from it; its copyright notice is in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). |
 | 5 | [KRomstedt/wfrac](https://github.com/KRomstedt/wfrac) | HA custom component. Referenced for `setAirconStat` contents field naming (`airconId`, `airconStatCmd`, `airconStatRecv`) and HTTPS-on-51443 transport confirmation. |
 | 6 | [d4rkd0s/WF-RAC](https://github.com/d4rkd0s/WF-RAC) | Node-RED flows. Additional confirmation of JSON payload structure and enrollment flow. |
 | 6a | [blues-sechseck/Mitsubishi-WF-RAC-Integration](https://github.com/blues-sechseck/Mitsubishi-WF-RAC-Integration) — `docs/wf-rac-module-reference.md` | Account management V2: V2 envelope for write commands, firmware rule for choosing V1/V2, result codes 2/20, no `deleteAccountInfo` under V2; `operatorId` `"aws"` accepted unregistered on `WF-RAC-HTTPS` 025. |
@@ -57,7 +56,7 @@ account handling in `mqtt4mhi/bridge.py`; it uses the WF-RAC sources above throu
 The WF-RAC firmware uses a self-signed TLS certificate on port 51443. All
 community implementations use `verify=False` with `urllib3.InsecureRequestWarning`
 suppressed because the firmware certificate cannot be replaced. This is confirmed
-by references [3], [4], [5], and [6].
+by references [4], [5] and [6].
 
 ---
 

@@ -13,6 +13,7 @@ import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
+import org.eclipse.jdt.annotation.NonNull;
 import org.openhab.binding.mhiwfrac.internal.MhiWfracBridgeConfiguration;
 import org.openhab.binding.mhiwfrac.internal.handler.MhiWfracBridgeHandler;
 import org.openhab.binding.mhiwfrac.internal.protocol.WfracDevice;
@@ -30,7 +31,8 @@ import org.slf4j.LoggerFactory;
  * ({@link #scanSoon()}). Background scan: checked every minute; a scan runs when the bridge's
  * {@code backgroundScan} interval (minutes, 0 = off) has passed since the last one.
  */
-public class MhiWfracAirconDiscoveryService extends AbstractThingHandlerDiscoveryService<MhiWfracBridgeHandler> {
+public class MhiWfracAirconDiscoveryService
+        extends AbstractThingHandlerDiscoveryService<@NonNull MhiWfracBridgeHandler> {
     private static final int SCAN_TIMEOUT_S = 120;
     private static final int SCAN_SOON_DELAY_S = 10;
 

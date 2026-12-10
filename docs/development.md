@@ -80,10 +80,11 @@ re-sent with every command. Any other byte-12 value clears the flag.
 | | Command | What |
 |---|---|---|
 | mqtt4mhi | `pip install -r requirements-dev.txt && python -m pytest` | Simulated module (V1/V2/`aws`, firmware updates, legacy bus, energy), no broker or unit needed |
-| Binding | `cd openhab-binding-mhi-wfrac && ./build.sh` | Ports of the mqtt4mhi tests against a Java simulator, plus codec vectors generated from `wfrac.py` (`tools/gen_vectors.py`) |
+| Binding | `cd openhab-binding-mhi-wfrac && mvn verify` | Ports of the mqtt4mhi tests against a Java simulator, plus codec vectors generated from `wfrac.py` (`tools/gen_vectors.py`) |
 
 GitHub Actions runs the Python tests (3.11–3.13), regenerates the codec vectors and fails if
-they differ, builds the binding and keeps the jar as artifact `mhi-wfrac-binding`.
+they differ, builds and tests the binding with Maven against openHAB 5.2.5 and 5.3.0.M6 and keeps
+the 5.2.5 jar as artifact `mhi-wfrac-binding`.
 
 **Testing a running openHAB without units:** `openhab-binding-mhi-wfrac/tools/fake_unit_server.py`
 serves the simulated unit over HTTP. Several units: one process each on its own loopback
@@ -92,25 +93,35 @@ addresses.
 
 ## Building the binding
 
-Needs JDK 21, `curl` and `unzip` – no Maven.
+Needs JDK 21 and Maven 3.9 or later (macOS: `brew install maven`; if Homebrew also installed a newer
+JDK, point Maven at JDK 21 with `JAVA_HOME`).
 
 ```bash
 cd openhab-binding-mhi-wfrac
-./build.sh          # build + tests -> build/org.openhab.binding.mhiwfrac-<version>.jar
-./build.sh notest   # build only
+mvn verify                             # build + tests -> target/org.openhab.binding.mhiwfrac-<version>.jar
+mvn verify -Dohc.version=5.3.0.M6      # compile and test against another openHAB core version
+mvn spotless:apply                     # reformat to the openHAB code style (the build checks it)
 ```
 
-The first run downloads the openHAB distribution (GitHub release) once into `.lib/` and uses
-its API jars for compiling. `OH_VERSION=5.2.x ./build.sh` builds against another 5.2 release.
+`pom.xml` inherits openHAB's official add-on parent POM (`org.openhab.addons.reactor.bundles`,
+from openHAB's Maven repository). The build is therefore the same as for a bundle in
+`openhab-addons`: Eclipse compiler with null analysis, bnd generates `MANIFEST.MF` and the
+`OSGI-INF/` component descriptors from the `@Component` annotations, Spotless checks the code
+style, the thing-type XML is validated against openHAB's schema and the Karaf feature is resolved.
+Not run: the EPL license-header check (the binding is MIT) and the static code analysis (SAT),
+which both need files of the `openhab-addons` checkout.
+
+The parent's version is the openHAB release the binding is built against by default. Raise it in
+`pom.xml` when a newer openHAB becomes the baseline.
 
 ## Releasing the binding
 
-1. Set the new version in `openhab-binding-mhi-wfrac/VERSION` and add it to the binding
+1. Set the new version in `<version>` of `openhab-binding-mhi-wfrac/pom.xml` and add it to the binding
    CHANGELOG; merge into `main`.
 2. Create a GitHub release with the tag `mhi-wfrac-<version>` (e.g. `mhi-wfrac-1.0.0`).
 3. The workflow `release-binding.yml` builds and tests the binding and attaches
    `org.openhab.binding.mhiwfrac-<version>.jar` to the release. It stops if the tag does not
-   match `VERSION`.
+   match that version.
 
 Release downloads stay until the release is deleted. Releases of mqtt4mhi use plain version
 tags (e.g. `2.1.2`) and are ignored by this workflow. Every push also builds the jar as a CI
@@ -125,7 +136,7 @@ artifact `mhi-wfrac-binding` (logged-in users only, kept 90 days).
 | `tests/` | pytest suite |
 | `docker-compose.yml`, `Dockerfile`, `mqtt4mhi.portainer.env`, `config.example.yaml` | Deployment and example settings |
 | `examples/openhab_ac_widget.yaml` | openHAB Main UI widget for mqtt4mhi units |
-| `openhab-binding-mhi-wfrac/` | Binding (Java), own README, CHANGELOG and `VERSION` |
+| `openhab-binding-mhi-wfrac/` | Binding (Java), own README, CHANGELOG and `pom.xml` (Maven build, version) |
 | `docs/` | This documentation |
 
 Versioning: `MAJOR.MINOR.PATCH`, mqtt4mhi and the binding separately.
