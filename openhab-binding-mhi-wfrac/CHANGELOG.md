@@ -4,11 +4,23 @@ Versioning: `MAJOR.MINOR.PATCH`.
 
 ## Unreleased
 
+### Added
+- English translation file (`OH-INF/i18n/mhi-wfrac.properties`) as the base for translations;
+  the OFFLINE status texts are translatable too.
+
 ### Changed
 - The bridge no longer shows a status text next to ONLINE (it was the number of air
   conditioners, in German only).
+- Channel `raw`: `last_command` is now a JSON object (changes, result, blob) instead of a string
+  holding JSON.
+- A command sent while a unit is offline or still starting is now logged as a warning instead of
+  being dropped silently.
+- Code quality: null annotations on all classes, openHAB's static code analysis (Checkstyle, PMD,
+  SpotBugs) runs in the build, more tests for commands and translations.
 
 ### Fixed
+- Option values in commands (`fan`, `mode`, vanes …) were converted with the system language, so
+  on a system set to Turkish, values in capitals with an "I" (e.g. `HIGH`, `MIDDLE`) were rejected.
 - A scan that was still queued when the bridge was disabled, removed or changed could register the
   mDNS listener again; the listener and its thread then stayed until openHAB restarted.
 - If the bridge went ONLINE while an air conditioner was initialising, the unit could be polled by
