@@ -1,3 +1,5 @@
+<img src="doc/logo.svg" alt="MHI WF-RAC binding logo" width="96" align="right">
+
 # mhi-wfrac – openHAB binding
 
 [← Overview](../README.md)
