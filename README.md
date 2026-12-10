@@ -13,7 +13,7 @@ This repository offers two ways to do it:
 | Works with | Home Assistant, openHAB, anything that speaks MQTT | openHAB only |
 | Needs | Docker and an MQTT broker | Nothing else |
 | Finds units by itself | yes | yes |
-| Get it | [`docker-compose.yml`](docker-compose.yml) | [Download jar 1.1.0](https://github.com/Oggerschummer/mqtt4mhi/releases/download/mhi-wfrac-1.1.0/org.openhab.binding.mhiwfrac-1.1.0.jar) |
+| Get it | [`docker-compose.yml`](docker-compose.yml) | [Download jar 1.2.0](https://github.com/Oggerschummer/mqtt4mhi/releases/download/mhi-wfrac-1.2.0/org.openhab.binding.mhiwfrac-1.2.0.jar) |
 | Docs | [Setup](docs/mqtt4mhi-setup.md) · [Usage](docs/mqtt4mhi-usage.md) | [Binding guide](openhab-binding-mhi-wfrac/README.md) |
 
 **Which one?** Using openHAB only → ②. Home Assistant, several systems or MQTT anyway → ①.
@@ -37,8 +37,8 @@ Details: [Setup](docs/mqtt4mhi-setup.md).
 
 **② openHAB binding**
 
-1. [Download the binding jar 1.1.0](https://github.com/Oggerschummer/mqtt4mhi/releases/download/mhi-wfrac-1.1.0/org.openhab.binding.mhiwfrac-1.1.0.jar)
-   ([release notes](https://github.com/Oggerschummer/mqtt4mhi/releases/tag/mhi-wfrac-1.1.0)) and copy it into openHAB's `addons` folder.
+1. [Download the binding jar 1.2.0](https://github.com/Oggerschummer/mqtt4mhi/releases/download/mhi-wfrac-1.2.0/org.openhab.binding.mhiwfrac-1.2.0.jar)
+   ([release notes](https://github.com/Oggerschummer/mqtt4mhi/releases/tag/mhi-wfrac-1.2.0)) and copy it into openHAB's `addons` folder.
 2. Add **WF-RAC Bridge** from the inbox.
 3. About 10 s later the units appear in the inbox. Add them.
 

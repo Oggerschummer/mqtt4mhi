@@ -2,7 +2,7 @@
 
 Versioning: `MAJOR.MINOR.PATCH`.
 
-## Unreleased
+## 1.2.0 – 2026-12-10
 
 ### Added
 - English translation file (`OH-INF/i18n/mhi-wfrac.properties`) as the base for translations;
