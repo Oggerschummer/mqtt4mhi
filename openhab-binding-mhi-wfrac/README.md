@@ -116,7 +116,7 @@ by the binding. **Don't edit them.**
 |---|---|---|
 | Power `power` | Switch | |
 | HVAC Mode `hvac-mode` | String | `off`, `auto`, `cool`, `heat`, `dry`, `fan_only` – also switches on/off |
-| Mode `mode` | String | `auto`, `cool`, `heat`, `dry`, `fan_only` |
+| Operating Mode `mode` (advanced) | String | `auto`, `cool`, `heat`, `dry`, `fan_only` – mode only, power unchanged; use with *Power* instead of *HVAC Mode* |
 | Setpoint `target-temperature` | Number:Temperature | 18–30 °C, 0.5 steps |
 | Fan `fan` | String | `auto`, `quiet`, `low`, `medium`, `high` |
 | Vane Up/Down `vane-vertical` | String | `auto`, `high`, `up_mid`, `middle`, `down_mid` |

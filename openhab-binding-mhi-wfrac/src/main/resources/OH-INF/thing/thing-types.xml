@@ -138,9 +138,11 @@
 		</state>
 	</channel-type>
 
-	<channel-type id="mode">
+	<channel-type id="mode" advanced="true">
 		<item-type>String</item-type>
-		<label>Mode</label>
+		<label>Operating Mode</label>
+		<description>Mode only, power stays as it is (use together with Power); HVAC Mode covers both in one
+			channel</description>
 		<category>Climate</category>
 		<tags>
 			<tag>Control</tag>

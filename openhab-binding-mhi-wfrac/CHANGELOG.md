@@ -13,6 +13,8 @@ Versioning: `MAJOR.MINOR.PATCH`.
 - With mDNS on, no network scan runs. The network scan settings (`scanSubnets`,
   `backgroundScan`, `scanPort`, `connectTimeout`) apply and are shown only with `useMdns` off.
 - Existing bridges switch to mDNS on update; switch it off to keep scanning.
+- Channel `mode` is now labelled *Operating Mode*, has a description and is an advanced channel
+  (shown with *Show advanced*), as *HVAC Mode* covers power and mode in one channel. Links are kept.
 
 ### Fixed
 - A network scan that was cancelled (settings changed, bridge switched to mDNS) never
