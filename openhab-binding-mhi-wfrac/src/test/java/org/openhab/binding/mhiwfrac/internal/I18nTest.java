@@ -110,14 +110,15 @@ class I18nTest {
             assertEquals(e.getValue(), p.getProperty(e.getKey()), "translation of " + e.getKey());
         }
         for (String key : p.stringPropertyNames()) {
-            assertTrue(expected.containsKey(key) || key.startsWith("offline."), "unused key " + key);
+            assertTrue(expected.containsKey(key) || key.startsWith("offline.") || key.startsWith("online."),
+                    "unused key " + key);
         }
     }
 
     @Test
     void statusTextKeysExist() throws Exception {
         Properties p = translations();
-        Pattern use = Pattern.compile("\"(?:@text/)?(offline\\.[a-z0-9.-]+)\"");
+        Pattern use = Pattern.compile("\"(?:@text/)?((?:offline|online)\\.[a-z0-9.-]+)\"");
         int found = 0;
         try (Stream<Path> files = Files.walk(Path.of("src/main/java"))) {
             for (Path f : files.filter(x -> x.toString().endsWith(".java")).toList()) {
@@ -128,7 +129,7 @@ class I18nTest {
                 }
             }
         }
-        assertEquals(4, found, "status text keys used in the code");
+        assertEquals(5, found, "status text keys used in the code");
     }
 
     @Test

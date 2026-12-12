@@ -8,18 +8,24 @@ import static org.openhab.binding.mhiwfrac.internal.MhiWfracBindingConstants.*;
 
 import java.util.Collection;
 import java.util.Set;
+import java.util.stream.Stream;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.binding.mhiwfrac.internal.MhiWfracBridgeConfiguration;
 import org.openhab.binding.mhiwfrac.internal.discovery.MhiWfracAirconDiscoveryService;
 import org.openhab.binding.mhiwfrac.internal.discovery.NetworkScanner;
+import org.openhab.core.config.discovery.DiscoveryResult;
+import org.openhab.core.config.discovery.DiscoveryResultFlag;
+import org.openhab.core.config.discovery.inbox.Inbox;
+import org.openhab.core.config.discovery.inbox.InboxListener;
 import org.openhab.core.io.transport.mdns.MDNSClient;
 import org.openhab.core.thing.Bridge;
 import org.openhab.core.thing.ChannelUID;
 import org.openhab.core.thing.Thing;
 import org.openhab.core.thing.ThingStatus;
 import org.openhab.core.thing.ThingStatusDetail;
+import org.openhab.core.thing.ThingUID;
 import org.openhab.core.thing.binding.BaseBridgeHandler;
 import org.openhab.core.thing.binding.ThingHandlerService;
 import org.openhab.core.types.Command;
@@ -30,7 +36,8 @@ import org.slf4j.LoggerFactory;
  * WF-RAC bridge: holds the discovery settings (mDNS or network scan) and the defaults (poll interval,
  * timeout) of its aircon things, discovers units through {@link MhiWfracAirconDiscoveryService} and follows
  * IP changes of known units.
- * It has no connection of its own and is ONLINE when its configuration is valid.
+ * It has no connection of its own and is ONLINE when its configuration is valid. While air conditioners of this
+ * bridge wait in the inbox, the ONLINE status carries their number ("New in inbox: 2"); with none it has no text.
  */
 @NonNullByDefault
 public class MhiWfracBridgeHandler extends BaseBridgeHandler {
@@ -39,10 +46,32 @@ public class MhiWfracBridgeHandler extends BaseBridgeHandler {
     private volatile boolean configValid;
     private volatile @Nullable MhiWfracAirconDiscoveryService discoveryService;
     private final MDNSClient mdnsClient;
+    private final Inbox inbox;
+    private final InboxListener inboxListener = new InboxListener() {
+        @Override
+        public void thingAdded(Inbox source, DiscoveryResult result) {
+            inboxChanged(result);
+        }
 
-    public MhiWfracBridgeHandler(Bridge bridge, MDNSClient mdnsClient) {
+        @Override
+        public void thingUpdated(Inbox source, DiscoveryResult result) {
+            inboxChanged(result);
+        }
+
+        @Override
+        public void thingRemoved(Inbox source, DiscoveryResult result) {
+            inboxChanged(result);
+        }
+    };
+    /** Number of waiting air conditioners shown in the status; -1 = no ONLINE status set yet. */
+    private int shownPending = -1;
+    /** True from a successful {@link #initialize()} until {@link #dispose()}: the inbox is watched. */
+    private volatile boolean watchingInbox;
+
+    public MhiWfracBridgeHandler(Bridge bridge, MDNSClient mdnsClient, Inbox inbox) {
         super(bridge);
         this.mdnsClient = mdnsClient;
+        this.inbox = inbox;
     }
 
     @Override
@@ -65,7 +94,10 @@ public class MhiWfracBridgeHandler extends BaseBridgeHandler {
         boolean changed = wasValid;
         config = cfg;
         configValid = true;
-        updateStatus(ThingStatus.ONLINE);
+        inbox.removeInboxListener(inboxListener); // initialize() runs again after each settings change
+        inbox.addInboxListener(inboxListener);
+        watchingInbox = true;
+        updateOnlineStatus(true);
         MhiWfracAirconDiscoveryService ds = discoveryService;
         if (ds != null) {
             ds.applySettings(); // (new) settings: switch mDNS / scan and look for units right away
@@ -79,6 +111,48 @@ public class MhiWfracBridgeHandler extends BaseBridgeHandler {
                 }
             }
         }
+    }
+
+    @Override
+    public void dispose() {
+        watchingInbox = false;
+        inbox.removeInboxListener(inboxListener);
+        super.dispose();
+    }
+
+    private void inboxChanged(DiscoveryResult result) {
+        if (THING_TYPE_AIRCON.equals(result.getThingTypeUID())
+                && getThing().getUID().equals(result.getBridgeUID())) {
+            updateOnlineStatus(false);
+        }
+    }
+
+    /**
+     * Sets ONLINE with the number of air conditioners of this bridge waiting in the inbox as status text (none: no
+     * text). Unless {@code force}, the status is only set again when the number changed.
+     */
+    private synchronized void updateOnlineStatus(boolean force) {
+        if (!configValid || !watchingInbox) {
+            return; // OFFLINE (invalid settings) or disposed
+        }
+        int pending = pendingAircons(inbox.stream(), getThing().getUID());
+        if (!force && pending == shownPending) {
+            return;
+        }
+        shownPending = pending;
+        if (pending > 0) {
+            updateStatus(ThingStatus.ONLINE, ThingStatusDetail.NONE,
+                    MhiWfracHandler.statusText("online.inbox-pending", Integer.toString(pending)));
+        } else {
+            updateStatus(ThingStatus.ONLINE);
+        }
+    }
+
+    /** Air conditioner offers of bridge {@code bridgeUID} waiting in the inbox (not ignored). */
+    static int pendingAircons(Stream<DiscoveryResult> inboxEntries, ThingUID bridgeUID) {
+        return (int) inboxEntries.filter(r -> THING_TYPE_AIRCON.equals(r.getThingTypeUID()))
+                .filter(r -> bridgeUID.equals(r.getBridgeUID())).filter(r -> r.getFlag() == DiscoveryResultFlag.NEW)
+                .count();
     }
 
     @Override

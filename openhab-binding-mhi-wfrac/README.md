@@ -58,6 +58,8 @@ More: [Troubleshooting](../docs/troubleshooting.md).
 
 - **Searching again:** *Things → + → MHI WF-RAC Binding* or *Inbox → Scan*. With mDNS this
   asks the network once; new units also show up by themselves.
+- **Units waiting in the inbox:** the bridge shows their number next to ONLINE
+  ("New in inbox: 2"). With none waiting there is no text; ignored entries do not count.
 - **New IP address:** the unit announces its new address and the bridge updates the thing.
 - **Using the Smart M-Air app at the same time:** fine, see [Devices and firmware](../docs/devices-and-firmware.md).
 - **Several commands at once** (e.g. a rule setting mode and temperature) are sent to the
