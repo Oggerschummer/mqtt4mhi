@@ -130,6 +130,7 @@ class MhiWfracBridgeInboxTest {
 
     @Test
     void stopsWatchingOnDispose() {
+        clearInvocations(inbox); // initialize() also removes the listener before adding it
         handler.dispose();
         verify(inbox).removeInboxListener(listener);
         clearInvocations(callback);
