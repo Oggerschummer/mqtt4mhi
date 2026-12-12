@@ -15,8 +15,8 @@ Controls Mitsubishi Heavy Industries air conditioners with the WF-RAC Wi-Fi modu
 
 ## Download
 
-**[⬇ Download the binding jar 1.2.0](https://github.com/Oggerschummer/mqtt4mhi/releases/download/mhi-wfrac-1.2.0/org.openhab.binding.mhiwfrac-1.2.0.jar)**
-– [release notes](https://github.com/Oggerschummer/mqtt4mhi/releases/tag/mhi-wfrac-1.2.0) · [all releases](https://github.com/Oggerschummer/mqtt4mhi/releases?q=mhi-wfrac&expanded=true). No GitHub account needed.
+**[⬇ Download the binding jar 1.3.0](https://github.com/Oggerschummer/mqtt4mhi/releases/download/mhi-wfrac-1.3.0/org.openhab.binding.mhiwfrac-1.3.0.jar)**
+– [release notes](https://github.com/Oggerschummer/mqtt4mhi/releases/tag/mhi-wfrac-1.3.0) · [all releases](https://github.com/Oggerschummer/mqtt4mhi/releases?q=mhi-wfrac&expanded=true). No GitHub account needed.
 
 Development builds (before a release, GitHub login needed): newest successful run under
 [Actions → tests](https://github.com/Oggerschummer/mqtt4mhi/actions/workflows/tests.yml),
@@ -58,6 +58,8 @@ More: [Troubleshooting](../docs/troubleshooting.md).
 
 - **Searching again:** *Things → + → MHI WF-RAC Binding* or *Inbox → Scan*. With mDNS this
   asks the network once; new units also show up by themselves.
+- **Units waiting in the inbox:** the bridge shows their number next to ONLINE
+  ("New in inbox: 2"). With none waiting there is no text; ignored entries do not count.
 - **New IP address:** the unit announces its new address and the bridge updates the thing.
 - **Using the Smart M-Air app at the same time:** fine, see [Devices and firmware](../docs/devices-and-firmware.md).
 - **Several commands at once** (e.g. a rule setting mode and temperature) are sent to the
@@ -147,6 +149,20 @@ no extra account) and *Energy Total* starts at 0. Things created in the UI keep 
 1. Install the binding, add the bridge and **one** unit. mqtt4mhi can keep running.
 2. Link a few items to the new thing and test.
 3. Add the other units, move the items over and stop mqtt4mhi.
+
+## Languages
+
+Labels, descriptions, options and status texts are translated into Bulgarian, Catalan, Chinese,
+Czech, Danish, Dutch, Finnish, French, German, Greek, Hebrew, Hungarian, Italian, Latvian,
+Lithuanian, Luxembourgish, Norwegian, Persian, Polish, Portuguese (also Brazilian), Slovak,
+Slovenian, Spanish, Swedish, Turkish and Ukrainian. English and German are reviewed by a native
+speaker, the other languages are not yet: corrections are welcome. Channel IDs, option values and
+parameter names stay English. The network scan settings and the inbox labels are not translated yet.
+
+openHAB copies the channel names and descriptions into a thing when it is added, in the language
+set at that moment. After changing openHAB's language, existing things keep their channel texts;
+options, settings and status texts follow the new language at once. To get the new channel texts,
+delete the thing and add it again from the inbox: item links stay, but *Energy Total* starts at 0.
 
 ## Known limitations
 

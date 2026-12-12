@@ -76,6 +76,17 @@ re-sent with every command. Any other byte-12 value clears the flag.
   energy counter are kept in the thing properties.
 - The time zone sent on registration is openHAB's regional setting.
 
+### Translations (binding)
+
+`openhab-binding-mhi-wfrac/src/main/resources/OH-INF/i18n/`: `mhi-wfrac.properties` is the English
+base and must match `thing-types.xml` and `addon.xml`; `mhi-wfrac_<language>.properties` holds
+one file per language (UTF-8, same keys). Status texts use the keys `offline.*` and `online.*`
+with `{0}` for the value. To correct a language, edit its file; to add one, copy the English
+file and translate the values, never the keys. Channel IDs, option values and parameter names
+stay English. `I18nTest` checks that every file has exactly the keys and placeholders of the
+English file, that the list of languages matches, and that texts with `{0}` contain no single
+straight quote (MessageFormat would drop the rest of the text).
+
 ## Tests
 
 | | Command | What |
