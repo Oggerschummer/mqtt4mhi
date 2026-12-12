@@ -159,6 +159,11 @@ Slovenian, Spanish, Swedish, Turkish and Ukrainian. English and German are revie
 speaker, the other languages are not yet: corrections are welcome. Channel IDs, option values and
 parameter names stay English. The network scan settings and the inbox labels are not translated yet.
 
+openHAB copies the channel names and descriptions into a thing when it is added, in the language
+set at that moment. After changing openHAB's language, existing things keep their channel texts;
+options, settings and status texts follow the new language at once. To get the new channel texts,
+delete the thing and add it again from the inbox: item links stay, but *Energy Total* starts at 0.
+
 ## Known limitations
 
 - Not every module firmware has been tested with Java's encryption; if the secure

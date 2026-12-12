@@ -13,6 +13,7 @@ This repository offers two ways to do it:
 | Works with | Home Assistant, openHAB, anything that speaks MQTT | openHAB only |
 | Needs | Docker and an MQTT broker | Nothing else |
 | Finds units by itself | yes | yes |
+| Languages | English | 28 languages (openHAB UI) |
 | Get it | [`docker-compose.yml`](docker-compose.yml) | [Download jar 1.2.0](https://github.com/Oggerschummer/mqtt4mhi/releases/download/mhi-wfrac-1.2.0/org.openhab.binding.mhiwfrac-1.2.0.jar) |
 | Docs | [Setup](docs/mqtt4mhi-setup.md) · [Usage](docs/mqtt4mhi-usage.md) | [Binding guide](openhab-binding-mhi-wfrac/README.md) |
 
