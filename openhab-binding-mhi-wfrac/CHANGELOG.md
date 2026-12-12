@@ -2,6 +2,14 @@
 
 Versioning: `MAJOR.MINOR.PATCH`.
 
+## 1.3.0 – unreleased
+
+### Added
+- Translations into 27 languages (Portuguese also as Brazilian Portuguese): labels, descriptions and
+  options of things, channels and settings, and the OFFLINE status texts. English and German are
+  reviewed by a native speaker, the others are not yet.
+- Test: every language file has the keys and placeholders of the English file.
+
 ## 1.2.0 – 2026-12-10
 
 ### Added

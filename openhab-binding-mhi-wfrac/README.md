@@ -148,6 +148,15 @@ no extra account) and *Energy Total* starts at 0. Things created in the UI keep 
 2. Link a few items to the new thing and test.
 3. Add the other units, move the items over and stop mqtt4mhi.
 
+## Languages
+
+Labels, descriptions, options and status texts are translated into Bulgarian, Catalan, Chinese,
+Czech, Danish, Dutch, Finnish, French, German, Greek, Hebrew, Hungarian, Italian, Latvian,
+Lithuanian, Luxembourgish, Norwegian, Persian, Polish, Portuguese (also Brazilian), Slovak,
+Slovenian, Spanish, Swedish, Turkish and Ukrainian. English and German are reviewed by a native
+speaker, the other languages are not yet: corrections are welcome. Channel IDs, option values and
+parameter names stay English. The network scan settings and the inbox labels are not translated yet.
+
 ## Known limitations
 
 - Not every module firmware has been tested with Java's encryption; if the secure

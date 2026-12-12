@@ -13,7 +13,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
 import java.util.Properties;
+import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -133,5 +135,62 @@ class I18nTest {
     void statusTextArgumentIsSafe() {
         assertEquals("@text/offline.x [\"a; 'b'\"]", MhiWfracHandlerTestAccess.statusText("offline.x", "a, \"b\""));
         assertEquals("@text/offline.x [\"\"]", MhiWfracHandlerTestAccess.statusText("offline.x", null));
+    }
+
+    /** Translated languages; English is the base file. */
+    private static final Set<String> LANGUAGES = Set.of("bg", "ca", "cs", "da", "de", "el", "es", "fa", "fi", "fr",
+            "he", "hu", "it", "lb", "lt", "lv", "nl", "no", "pl", "pt", "pt_BR", "sk", "sl", "sv", "tr", "uk", "zh");
+
+    private static final Pattern PLACEHOLDER = Pattern.compile("\\{\\d+}");
+
+    private static Map<String, Properties> languageFiles() throws IOException {
+        Map<String, Properties> files = new TreeMap<>();
+        Pattern name = Pattern.compile(Pattern.quote(B) + "_([A-Za-z_]+)\\.properties");
+        try (Stream<Path> list = Files.list(OH_INF.resolve("i18n"))) {
+            for (Path f : list.toList()) {
+                Matcher m = name.matcher(f.getFileName().toString());
+                if (m.matches()) {
+                    Properties p = new Properties();
+                    try (Reader r = Files.newBufferedReader(f, StandardCharsets.UTF_8)) {
+                        p.load(r);
+                    }
+                    files.put(m.group(1), p);
+                }
+            }
+        }
+        return files;
+    }
+
+    private static Set<String> placeholders(String text) {
+        Set<String> found = new TreeSet<>();
+        Matcher m = PLACEHOLDER.matcher(text);
+        while (m.find()) {
+            found.add(m.group());
+        }
+        return found;
+    }
+
+    @Test
+    void languageFilesAreComplete() throws Exception {
+        Properties base = translations();
+        Map<String, Properties> files = languageFiles();
+        assertEquals(new TreeSet<>(LANGUAGES), files.keySet(), "language files");
+        for (Map.Entry<String, Properties> file : files.entrySet()) {
+            String lang = file.getKey();
+            Properties p = file.getValue();
+            assertEquals(new TreeSet<>(base.stringPropertyNames()), new TreeSet<>(p.stringPropertyNames()),
+                    "keys of " + lang);
+            for (String key : base.stringPropertyNames()) {
+                String english = base.getProperty(key);
+                String text = p.getProperty(key);
+                assertFalse(text.isBlank(), lang + ": empty " + key);
+                Set<String> args = placeholders(english);
+                assertEquals(args, placeholders(text), lang + ": placeholders of " + key);
+                if (!args.isEmpty()) {
+                    // formatted with MessageFormat: a single straight quote would hide the rest of the text
+                    assertFalse(text.replace("''", "").contains("'"), lang + ": single quote in " + key);
+                }
+            }
+        }
     }
 }
