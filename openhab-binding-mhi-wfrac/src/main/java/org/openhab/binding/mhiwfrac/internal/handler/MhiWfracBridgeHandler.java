@@ -121,8 +121,7 @@ public class MhiWfracBridgeHandler extends BaseBridgeHandler {
     }
 
     private void inboxChanged(DiscoveryResult result) {
-        if (THING_TYPE_AIRCON.equals(result.getThingTypeUID())
-                && getThing().getUID().equals(result.getBridgeUID())) {
+        if (THING_TYPE_AIRCON.equals(result.getThingTypeUID()) && getThing().getUID().equals(result.getBridgeUID())) {
             updateOnlineStatus(false);
         }
     }
