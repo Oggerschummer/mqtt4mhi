@@ -22,13 +22,9 @@ This page lists every source and what was taken from it.
 
 ## openHAB binding
 
-The binding (`openhab-binding-mhi-wfrac/`) is a Java port of `mqtt4mhi/wfrac.py` and the
-account handling in `mqtt4mhi/bridge.py`; it uses the WF-RAC sources above through them.
-
-| # | Source | Role |
-|---|--------|------|
-| 6c | [openHAB core 5.2.x](https://github.com/openhab/openhab-core) — *EPL-2.0* | APIs the binding compiles against (thing handlers, bridge, discovery, inbox, storage); jars taken from the [openHAB distribution release](https://github.com/openhab/openhab-distro/releases). |
-| 6d | [Gson](https://github.com/google/gson) — *Apache-2.0* | JSON handling (provided by openHAB at runtime). |
+The binding [mhi-wfrac](https://github.com/Oggerschummer/openhab-binding-mhi-wfrac) is a Java port of `mqtt4mhi/wfrac.py` and the account handling
+in `mqtt4mhi/bridge.py`; it uses the WF-RAC sources above through them. It lives in its own
+repository since December 2026, with its own [references](https://github.com/Oggerschummer/openhab-binding-mhi-wfrac/blob/main/REFERENCES.md).
 
 ---
 

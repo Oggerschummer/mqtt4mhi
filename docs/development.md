@@ -6,11 +6,12 @@
 
 ```text
 WF-RAC units ⇄ mqtt4mhi ⇄ MQTT broker ⇄ Home Assistant / openHAB      ① MQTT bridge (Python)
-WF-RAC units ⇄ openHAB (WF-RAC bridge + aircon things)                 ② binding (Java)
+WF-RAC units ⇄ openHAB (WF-RAC bridge + aircon things)                 ② binding (Java, own repository)
 ```
 
-The binding is a Java port of `mqtt4mhi/wfrac.py` and the account handling in
-`mqtt4mhi/bridge.py`. Its tests check the Java codec against the Python one.
+The binding [mhi-wfrac](https://github.com/Oggerschummer/openhab-binding-mhi-wfrac) is a Java port of `mqtt4mhi/wfrac.py` and the account handling in
+`mqtt4mhi/bridge.py`. It lives in its own repository since December 2026; its tests check the
+Java codec against vectors generated from the Python one (`tools/gen_vectors.py`).
 
 ### mqtt4mhi
 
@@ -60,86 +61,23 @@ re-sent with every command. Any other byte-12 value clears the flag.
   `mqtt4mhi/wfrac.py` and in `AirconStatCodec.java`.
 - Account types and selection: [Devices and firmware](devices-and-firmware.md#accounts-on-the-unit).
 
-### openHAB binding
-
-| Package | Content |
-|---|---|
-| `internal.protocol` | codec, client, account handling, simulator-testable `WfracDevice` (no openHAB dependency) |
-| `internal` | handler factory, constants, `MhiWfracBridgeConfigDescriptionProvider` (adds the scan settings to a bridge with `useMdns` off) |
-| `internal.handler` | `MhiWfracBridgeHandler` (settings, discovery trigger, IP following), `MhiWfracHandler` (one unit) |
-| `internal.discovery` | bridge offer (ID stored once in openHAB's storage), per-bridge discovery: mDNS listener on `_beaver._tcp.local.` (default) or network scan |
-
-- Commands arriving within 300 ms are combined into one `setAirconStat`.
-- REFRESH commands for all channels are combined into one poll.
-- HTTPS with an own trust-all SSL context for these connections only; falls back to HTTP.
-- Operator ID (V1): derived from the thing UID unless set; account state, firmware and
-  energy counter are kept in the thing properties.
-- The time zone sent on registration is openHAB's regional setting.
-
-### Translations (binding)
-
-`openhab-binding-mhi-wfrac/src/main/resources/OH-INF/i18n/`: `mhi-wfrac.properties` is the English
-base and must match `thing-types.xml` and `addon.xml`; `mhi-wfrac_<language>.properties` holds
-one file per language (UTF-8, same keys). Status texts use the keys `offline.*` and `online.*`
-with `{0}` for the value. To correct a language, edit its file; to add one, copy the English
-file and translate the values, never the keys. Channel IDs, option values and parameter names
-stay English. `I18nTest` checks that every file has exactly the keys and placeholders of the
-English file, that the list of languages matches, and that texts with `{0}` contain no single
-straight quote (MessageFormat would drop the rest of the text).
-
 ## Tests
 
-| | Command | What |
-|---|---|---|
-| mqtt4mhi | `pip install -r requirements-dev.txt && python -m pytest` | Simulated module (V1/V2/`aws`, firmware updates, legacy bus, energy), no broker or unit needed |
-| Binding | `cd openhab-binding-mhi-wfrac && mvn verify` | Ports of the mqtt4mhi tests against a Java simulator, plus codec vectors generated from `wfrac.py` (`tools/gen_vectors.py`) |
+`pip install -r requirements-dev.txt && python -m pytest`: simulated module (V1/V2/`aws`,
+firmware updates, legacy bus, energy), no broker or unit needed. GitHub Actions runs them on
+Python 3.11–3.13.
 
-GitHub Actions runs the Python tests (3.11–3.13), regenerates the codec vectors and fails if
-they differ, builds and tests the binding with Maven against openHAB 5.2.5 and 5.3.0.M6 and keeps
-the 5.2.5 jar as artifact `mhi-wfrac-binding`.
+**Tools for the binding** (run from the repository root, need the packages of
+`requirements-dev.txt`):
 
-**Testing a running openHAB without units:** `openhab-binding-mhi-wfrac/tools/fake_unit_server.py`
-serves the simulated unit over HTTP. Several units: one process each on its own loopback
-address (`--bind 127.0.0.2 --mac AABBCCFFFFFF`, …), and the bridge's mDNS switched off and
-its *Subnets* set to these addresses (the simulator does not announce itself).
-
-## Building the binding
-
-Needs JDK 21 and Maven 3.9 or later (macOS: `brew install maven`; if Homebrew also installed a newer
-JDK, point Maven at JDK 21 with `JAVA_HOME`).
-
-```bash
-cd openhab-binding-mhi-wfrac
-mvn verify                             # build + tests -> target/org.openhab.binding.mhiwfrac-<version>.jar
-mvn verify -Dohc.version=5.3.0.M6      # compile and test against another openHAB core version
-mvn spotless:apply                     # reformat to the openHAB code style (the build checks it)
-```
-
-`pom.xml` inherits openHAB's official add-on parent POM (`org.openhab.addons.reactor.bundles`,
-from openHAB's Maven repository). The build is therefore the same as for a bundle in
-`openhab-addons`: Eclipse compiler with null analysis, bnd generates `MANIFEST.MF` and the
-`OSGI-INF/` component descriptors from the `@Component` annotations, Spotless checks the code
-style, the thing-type XML is validated against openHAB's schema and the Karaf feature is resolved.
-Not run: the EPL license-header check (the binding is MIT) and the static code analysis (SAT),
-which both need files of the `openhab-addons` checkout.
-
-The parent's version is the openHAB release the binding is built against by default. Raise it in
-`pom.xml` when a newer openHAB becomes the baseline.
-
-## Releasing the binding
-
-1. Set the new version in `<version>` of `openhab-binding-mhi-wfrac/pom.xml` and add it to the binding
-   CHANGELOG; merge into `main`.
-2. Create a GitHub release with the tag `mhi-wfrac-<version>` (e.g. `mhi-wfrac-1.0.0`).
-3. The workflow `release-binding.yml` builds and tests the binding and attaches
-   `org.openhab.binding.mhiwfrac-<version>.jar` to the release. It stops if the tag does not
-   match that version.
-4. Point the download links to the new release: `README.md` (table and section ②) and
-   `openhab-binding-mhi-wfrac/README.md` (*Download*), and the jar link in the marketplace post.
-
-Release downloads stay until the release is deleted. Releases of mqtt4mhi use plain version
-tags (e.g. `2.1.2`) and are ignored by this workflow. Every push also builds the jar as a CI
-artifact `mhi-wfrac-binding` (logged-in users only, kept 90 days).
+- `python3 tools/gen_vectors.py` regenerates the binding's codec test vectors from `wfrac.py`.
+  It writes into a checkout of the binding next to this one
+  (`../openhab-binding-mhi-wfrac/src/test/resources/vectors.json`) or into the path given as
+  argument. Run it after a codec change and commit the vectors in the binding.
+- `python3 tools/fake_unit_server.py` serves the simulated unit over plain HTTP, for testing a
+  running openHAB without units. Several units: one process each on its own loopback address
+  (`--bind 127.0.0.2 --mac AABBCCFFFFFF`, …), and the bridge's mDNS switched off and its
+  *Subnets* set to these addresses (the simulator does not announce itself).
 
 ## Files
 
@@ -148,9 +86,10 @@ artifact `mhi-wfrac-binding` (logged-in users only, kept 90 days).
 | `app.py` | mqtt4mhi entry point |
 | `mqtt4mhi/` | mqtt4mhi package (see above) |
 | `tests/` | pytest suite |
+| `tools/` | Codec vectors and unit simulator for the binding (see Tests) |
 | `docker-compose.yml`, `Dockerfile`, `mqtt4mhi.portainer.env`, `config.example.yaml` | Deployment and example settings |
 | `examples/openhab_ac_widget.yaml` | openHAB Main UI widget for mqtt4mhi units |
-| `openhab-binding-mhi-wfrac/` | Binding (Java), own README, CHANGELOG and `pom.xml` (Maven build, version) |
 | `docs/` | This documentation |
 
-Versioning: `MAJOR.MINOR.PATCH`, mqtt4mhi and the binding separately.
+Versioning: `MAJOR.MINOR.PATCH`. Building and releasing the binding: see its
+[development guide](https://github.com/Oggerschummer/openhab-binding-mhi-wfrac/blob/main/docs/development.md).
