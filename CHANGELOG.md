@@ -5,12 +5,26 @@ Versioning: `MAJOR.MINOR.PATCH`.
 ## Unreleased
 
 ### Added
+- **Discovery by mDNS** (new default): the units announce themselves (`_beaver._tcp.local.`),
+  so new units and new IP addresses are picked up within seconds and no network scan runs.
+  `scan` sends an mDNS query. Switch it off with `DISCOVERY_USE_MDNS=false` (YAML
+  `bridge.auto_discovery.use_mdns`) if the units are in another network; the scan settings
+  apply only then. New dependency `zeroconf`. Existing installations switch to mDNS on update.
+- Commands for one unit arriving within 300 ms are combined into one write: changing mode,
+  setpoint and fan in Home Assistant now takes one write instead of three.
+- `use_mdns` on `bridge/info`.
 - Acknowledgements of the community projects that decoded the WF-RAC protocol.
 - `tools/`: codec test vectors (`gen_vectors.py`) and a unit simulator over HTTP
   (`fake_unit_server.py`) for testing other WF-RAC clients.
 - CI: current action versions.
 - Documentation reorganised: short README, guides in `docs/` (setup, usage, devices and
   firmware, troubleshooting, development).
+
+### Fixed
+- A network scan (up to about 500 addresses) held up the status updates of all units until it
+  finished; scans now run on their own thread.
+- Stopping the container while a network scan was running waited for the whole scan; the
+  scan now stops early.
 
 ## 2.1.2 – 2026-12-05
 

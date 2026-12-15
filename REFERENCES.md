@@ -36,6 +36,7 @@ This page lists every source and what was taken from it.
 |---|--------|------|
 | 10 | [Docker Compose file reference](https://docs.docker.com/compose/compose-file/) | Schema for `docker-compose.yml`. `network_mode: host` required for LAN device reachability. |
 | 11 | [python:3.11-slim (Docker Hub)](https://hub.docker.com/_/python) | Base image. ARM64-compatible for Raspberry Pi 4/5. |
+| 12 | [python-zeroconf](https://github.com/python-zeroconf/python-zeroconf) — *LGPL-2.1-or-later* | mDNS listener for the units' `_beaver._tcp.local.` announcements (`mqtt4mhi/mdns.py`); used as an unmodified library. |
 
 ---
 
@@ -56,6 +57,8 @@ by references [4], [5] and [6].
 | requests | Apache-2.0 |
 | pyyaml | MIT |
 | urllib3 | MIT |
+| zeroconf | LGPL-2.1-or-later |
+| ifaddr (used by zeroconf) | MIT |
 | Python standard library | PSF-2.0 |
 
 This project is released under the **MIT licence** (see `LICENSE`).

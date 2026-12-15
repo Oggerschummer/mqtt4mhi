@@ -255,9 +255,11 @@ def test_early_rescan_when_unreachable(unit, make_bridge, monkeypatch):
     monkeypatch.setattr(br, 'maybe_discover', lambda force=False: calls.append(force))
     br.last_discovery_scan = time.time() - 400
     br._maybe_rescan()
+    flush(br)
     assert calls == []
     br.devices[MAC].consecutive_failures = 3
     br._maybe_rescan()
+    flush(br)
     assert calls == [True]
 
 

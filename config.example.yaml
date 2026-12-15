@@ -21,6 +21,7 @@ bridge:
   auto_discovery:
     enabled: true
     auto_adopt: true            # enroll found devices automatically
+    use_mdns: true              # units announce themselves (mDNS); false = scan the subnets below instead
     scan_subnets: []            # e.g. ["192.168.1.0/24"]; empty = default 192.168.0.0/24 and 192.168.1.0/24
     scan_ports: [51443]
     connect_timeout_seconds: 1.5

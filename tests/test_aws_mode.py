@@ -74,9 +74,11 @@ def test_rescan_interval_zero_disables_periodic_scan(unit, make_bridge, monkeypa
     monkeypatch.setattr(br, 'maybe_discover', lambda force=False: calls.append(force))
     br.last_discovery_scan = time.time() - 10_000
     br._maybe_rescan()
+    flush(br)
     assert calls == []
     br.devices[MAC].consecutive_failures = 3  # the early rescan for lost devices stays
     br._maybe_rescan()
+    flush(br)
     assert calls == [True]
 
 
