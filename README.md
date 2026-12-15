@@ -5,20 +5,12 @@ module (Smart M-Air app). No cloud: everything stays in your home network.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
-Two ways to do it:
+mqtt4mhi is a small Docker container that bridges the units to MQTT. Home Assistant, openHAB
+and anything else that speaks MQTT can then show and control them; the units are found by
+themselves.
 
-| | ① **mqtt4mhi** (MQTT bridge) | ② **mhi-wfrac** (openHAB binding) |
-|---|---|---|
-| What it is | Small Docker container | Add-on for openHAB 5.2 |
-| Works with | Home Assistant, openHAB, anything that speaks MQTT | openHAB only |
-| Needs | Docker and an MQTT broker | Nothing else |
-| Finds units by itself | yes | yes |
-| Languages | English | 28 languages (openHAB UI) |
-| Get it | [`docker-compose.yml`](docker-compose.yml) | [Download jar 1.3.0](https://github.com/Oggerschummer/openhab-binding-mhi-wfrac/releases/download/mhi-wfrac-1.3.0/org.openhab.binding.mhiwfrac-1.3.0.jar) |
-| Docs | [Setup](docs/mqtt4mhi-setup.md) · [Usage](docs/mqtt4mhi-usage.md) | [Binding guide](https://github.com/Oggerschummer/openhab-binding-mhi-wfrac) (own repository) |
-
-**Which one?** Using openHAB only → ②. Home Assistant, several systems or MQTT anyway → ①.
-Both use the same, tested protocol code and can run side by side during a switch-over.
+> **Looking for the openHAB binding?** It has moved to
+> [openhab-binding-mhi-wfrac](https://github.com/Oggerschummer/openhab-binding-mhi-wfrac).
 
 ## Supported devices
 
@@ -28,41 +20,29 @@ Tested with `WF-RAC-HTTPS` modules, firmware 025/200 and 033/222.
 
 ## Quick start
 
-**① mqtt4mhi**
-
 1. Copy [`docker-compose.yml`](docker-compose.yml) and set `MQTT_HOST` to your broker.
 2. `docker compose up -d --build`
 3. The units are found and appear in Home Assistant / the openHAB inbox (Home Assistant binding).
 
 Details: [Setup](docs/mqtt4mhi-setup.md).
 
-**② openHAB binding**
-
-1. [Download the binding jar 1.3.0](https://github.com/Oggerschummer/openhab-binding-mhi-wfrac/releases/download/mhi-wfrac-1.3.0/org.openhab.binding.mhiwfrac-1.3.0.jar)
-   ([release notes](https://github.com/Oggerschummer/openhab-binding-mhi-wfrac/releases/tag/mhi-wfrac-1.3.0)) and copy it into openHAB's `addons` folder.
-2. Add **WF-RAC Bridge** from the inbox.
-3. About 10 s later the units appear in the inbox. Add them.
-
-Details: [Binding guide](https://github.com/Oggerschummer/openhab-binding-mhi-wfrac). The binding has its own repository since December 2026.
-
 ## Documentation
 
 | Topic | For |
 |---|---|
-| [mqtt4mhi setup](docs/mqtt4mhi-setup.md) | Installing and configuring the MQTT bridge |
-| [mqtt4mhi usage](docs/mqtt4mhi-usage.md) | Values, commands, Home Assistant / openHAB integration |
-| [openHAB binding](https://github.com/Oggerschummer/openhab-binding-mhi-wfrac) | Installing and using the binding |
+| [Setup](docs/mqtt4mhi-setup.md) | Installing and configuring the MQTT bridge |
+| [Usage](docs/mqtt4mhi-usage.md) | Values, commands, Home Assistant / openHAB integration |
 | [Devices and firmware](docs/devices-and-firmware.md) | Firmware updates, the Smart M-Air app, IP changes |
 | [Troubleshooting](docs/troubleshooting.md) | Units not found, commands not working, logging |
-| [Development](docs/development.md) | How it works inside, tests, building |
-| [CHANGELOG](CHANGELOG.md) · [Binding CHANGELOG](https://github.com/Oggerschummer/openhab-binding-mhi-wfrac/blob/main/CHANGELOG.md) | What changed |
+| [Development](docs/development.md) | How it works inside, tests, tools |
+| [CHANGELOG](CHANGELOG.md) | What changed |
 | [REFERENCES](REFERENCES.md) | Sources and licences |
 
 ## Acknowledgements
 
-mqtt4mhi and the openHAB binding `mhi-wfrac` would not have been possible without the
-community projects that decoded the WF-RAC protocol and the behaviour of the modules.
-Many thanks to everyone who took part, especially:
+mqtt4mhi would not have been possible without the community projects that decoded the
+WF-RAC protocol and the behaviour of the modules. Many thanks to everyone who took part,
+especially:
 
 - the contributors of the [Home Assistant community thread on the WF-RAC / Smart M-Air module](https://community.home-assistant.io/t/mitsubishi-wifi-module-wf-rac-smart-m-air/411025),
   where the local interface of the module was first worked out;
