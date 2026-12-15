@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Serve the simulated WF-RAC unit of the mqtt4mhi tests over plain HTTP (dev/integration testing).
 
-The openHAB binding mhi-wfrac tries HTTPS first and falls back to HTTP, so it can talk to this server.
+A client that tries HTTPS first and falls back to HTTP can talk to this server.
 Usage (from the repository root):
   python3 tools/fake_unit_server.py [--port 51443] [--mcu 131] [--wireless 010] [--aws-only] [--bind 127.0.0.2] [--mac AABBCCFFFFFF]
 """

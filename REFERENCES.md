@@ -1,7 +1,7 @@
 # References & Acknowledgements
 
-mqtt4mhi and the openHAB binding `mhi-wfrac` would not have been possible without the
-community projects that decoded the WF-RAC protocol and the behaviour of the modules.
+mqtt4mhi would not have been possible without the community projects that decoded the WF-RAC
+protocol and the behaviour of the modules.
 This page lists every source and what was taken from it.
 
 ---
@@ -12,19 +12,11 @@ This page lists every source and what was taken from it.
 |---|--------|----------------------|
 | 1 | [HA Community – Mitsubishi WF-RAC Smart M-Air](https://community.home-assistant.io/t/mitsubishi-wifi-module-wf-rac-smart-m-air/411025) | Primary protocol reverse-engineering thread. HTTP API endpoints, JSON body format, `airconStat` byte layout, CRC16-CCITT calculation, and `updateAccountInfo` / `deleteAccountInfo` operator-ID registration flow. |
 | 2 | [ioBroker Forum – WF-RAC protocol notes](https://forum.iobroker.net/assets/uploads/files/1671273723273-mitsubishi-wf-rac.txt) | Byte-level documentation of `airconStat` and `airconStatCmd`/`airconStatRecv` blobs, temperature lookup tables, mode/fan/vane encodings. |
-| 4 | [jeatheak/Mitsubishi-WF-RAC-Integration](https://github.com/jeatheak/Mitsubishi-WF-RAC-Integration) (now [blues-sechseck/Mitsubishi-WF-RAC-Integration](https://github.com/blues-sechseck/Mitsubishi-WF-RAC-Integration)) — *MIT licence* | Home Assistant custom component. `rac_parser.py` is the canonical encoding reference for `airconStatCmd`/`airconStatRecv` byte construction. The temperature lookup tables, `_crc16_ccitt`, `build_update` and the `airconStat` decoding in `wfrac.py` (and their Java port) are derived from it; its copyright notice is in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). |
+| 4 | [jeatheak/Mitsubishi-WF-RAC-Integration](https://github.com/jeatheak/Mitsubishi-WF-RAC-Integration) (now [blues-sechseck/Mitsubishi-WF-RAC-Integration](https://github.com/blues-sechseck/Mitsubishi-WF-RAC-Integration)) — *MIT licence* | Home Assistant custom component. `rac_parser.py` is the canonical encoding reference for `airconStatCmd`/`airconStatRecv` byte construction. The temperature lookup tables, `_crc16_ccitt`, `build_update` and the `airconStat` decoding in `wfrac.py` are derived from it; its copyright notice is in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). |
 | 5 | [KRomstedt/wfrac](https://github.com/KRomstedt/wfrac) | HA custom component. Referenced for `setAirconStat` contents field naming (`airconId`, `airconStatCmd`, `airconStatRecv`) and HTTPS-on-51443 transport confirmation. |
 | 6 | [d4rkd0s/WF-RAC](https://github.com/d4rkd0s/WF-RAC) | Node-RED flows. Additional confirmation of JSON payload structure and enrollment flow. |
 | 6a | [blues-sechseck/Mitsubishi-WF-RAC-Integration](https://github.com/blues-sechseck/Mitsubishi-WF-RAC-Integration) — `docs/wf-rac-module-reference.md` | Account management V2: V2 envelope for write commands, firmware rule for choosing V1/V2, result codes 2/20, no `deleteAccountInfo` under V2; `operatorId` `"aws"` accepted unregistered on `WF-RAC-HTTPS` 025. |
 | 6b | [blues-sechseck/pywfrac](https://github.com/blues-sechseck/pywfrac) | Protocol library of the above; confirmed that `opemode` is a top-level request field and the registration fallback on result 10/20. |
-
----
-
-## openHAB binding
-
-The binding [mhi-wfrac](https://github.com/Oggerschummer/openhab-binding-mhi-wfrac) is a Java port of `mqtt4mhi/wfrac.py` and the account handling
-in `mqtt4mhi/bridge.py`; it uses the WF-RAC sources above through them. It lives in its own
-repository since December 2026, with its own [references](https://github.com/Oggerschummer/openhab-binding-mhi-wfrac/blob/main/REFERENCES.md).
 
 ---
 
