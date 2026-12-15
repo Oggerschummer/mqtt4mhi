@@ -20,7 +20,7 @@ themselves.
 services:
   mqtt4mhi:
     build: .
-    image: mqtt4mhi:2.1.2
+    image: mqtt4mhi:2.2.0
     container_name: mqtt4mhi
     restart: unless-stopped
     network_mode: host
