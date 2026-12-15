@@ -4,10 +4,15 @@ Versioning: `MAJOR.MINOR.PATCH`.
 
 ## Unreleased
 
+### Changed
+- The openHAB binding `mhi-wfrac` moved to its own repository,
+  [openhab-binding-mhi-wfrac](https://github.com/Oggerschummer/openhab-binding-mhi-wfrac). Its releases up
+  to 1.3.0 stay here and are also available there. The codec-vector generator and the unit simulator for it moved to `tools/`.
+
 ### Added
 - Native openHAB binding `mhi-wfrac` 1.0.0 in `openhab-binding-mhi-wfrac/` (bridge with
   network scan and defaults, aircon things), versioned separately; see its
-  [CHANGELOG](openhab-binding-mhi-wfrac/CHANGELOG.md). mqtt4mhi itself is unchanged.
+  [CHANGELOG](https://github.com/Oggerschummer/openhab-binding-mhi-wfrac/blob/main/CHANGELOG.md). mqtt4mhi itself is unchanged.
 - Acknowledgements of the community projects that decoded the WF-RAC protocol.
 - CI: current action versions; release workflow that attaches the binding jar to
   releases tagged `mhi-wfrac-<version>`.

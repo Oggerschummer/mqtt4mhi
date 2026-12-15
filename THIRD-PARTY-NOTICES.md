@@ -1,7 +1,6 @@
 # Third-party notices
 
-mqtt4mhi and the openHAB binding `mhi-wfrac` are licensed under the MIT License (see
-[LICENSE](LICENSE)). They contain portions derived from the project below, which is also
+mqtt4mhi is licensed under the MIT License (see [LICENSE](LICENSE)). It contains portions derived from the project below, which is also
 licensed under the MIT License. Its copyright notice and license text follow, as that license
 requires.
 
@@ -12,9 +11,9 @@ requires.
   <https://github.com/blues-sechseck/pywfrac>
 - Derived portions:
   - the indoor and outdoor temperature lookup tables (`_INDOOR_TEMP`, `_OUTDOOR_TEMP` in
-    `mqtt4mhi/wfrac.py`; `INDOOR_TEMP`, `OUTDOOR_TEMP` in `AirconStatCodec.java`),
+    `mqtt4mhi/wfrac.py`),
   - the CRC16-CCITT routine and the `airconStat` encoding and decoding
-    (`build_update`, `_parse_aircon_stat` in `mqtt4mhi/wfrac.py`; `AirconStatCodec.java`).
+    (`build_update`, `_parse_aircon_stat` in `mqtt4mhi/wfrac.py`).
 
 ```
 MIT License

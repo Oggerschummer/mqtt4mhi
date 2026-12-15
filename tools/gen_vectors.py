@@ -2,7 +2,9 @@
 """Generate codec test vectors from the mqtt4mhi Python implementation.
 
 The Java codec must produce exactly the same results (differential test).
-Usage (from the repository root): python3 openhab-binding-mhi-wfrac/tools/gen_vectors.py
+Usage (from the repository root): python3 tools/gen_vectors.py [OUTPUT]
+OUTPUT defaults to the binding checkout next to this one:
+../openhab-binding-mhi-wfrac/src/test/resources/vectors.json
 """
 import base64
 import json
@@ -10,11 +12,11 @@ import random
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from mqtt4mhi import wfrac  # noqa: E402
 
-OUT = Path(__file__).resolve().parents[1] / 'src/test/resources/vectors.json'
+OUT = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT.parent / 'openhab-binding-mhi-wfrac/src/test/resources/vectors.json'
 rnd = random.Random(4711)
 
 

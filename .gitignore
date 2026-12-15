@@ -24,6 +24,3 @@ rewrite_repo_history.sh
 output/
 *.zip
 *.sh
-
-# openHAB binding: Maven build output
-openhab-binding-mhi-wfrac/target/
