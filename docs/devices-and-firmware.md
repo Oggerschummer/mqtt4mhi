@@ -32,8 +32,9 @@ at all.
 
 ## When a unit gets a new IP address
 
-mqtt4mhi searches the network every `DISCOVERY_RESCAN_INTERVAL` minutes, and earlier when a
-unit stays unreachable, and switches to the new address by itself.
+The unit announces its new address by mDNS and mqtt4mhi switches over within seconds. As a
+backup it asks again every `DISCOVERY_RESCAN_INTERVAL` minutes, and earlier when a unit stays
+unreachable. With `DISCOVERY_USE_MDNS=false` the same happens with a network scan.
 
 Tip: give the units fixed addresses in your router; then nothing needs to follow.
 

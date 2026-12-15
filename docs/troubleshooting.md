@@ -13,9 +13,11 @@
    ```
 
    An answer with `airconId` means the unit is reachable.
-2. Is the unit's network in the search range? `DISCOVERY_SCAN_SUBNETS` (default
-   `192.168.0.0/24,192.168.1.0/24`).
-3. Docker: mqtt4mhi needs `network_mode: host`.
+2. Docker: mqtt4mhi needs `network_mode: host`; without it neither mDNS nor the scan reach
+   the units.
+3. mDNS (default) only reaches units in mqtt4mhi's own network. Units in another network, or
+   not found: set `DISCOVERY_USE_MDNS=false`; mqtt4mhi then scans `DISCOVERY_SCAN_SUBNETS`
+   (default `192.168.0.0/24,192.168.1.0/24`). Add your range there if it differs.
 
 ## A unit shows "offline"
 

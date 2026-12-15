@@ -25,6 +25,8 @@ BRIDGE_PUBLISH_RAW           true/false: <id>/raw debug topic (default: false)
 
 DISCOVERY_ENABLED            true/false                       (default: true)
 DISCOVERY_AUTO_ADOPT         true/false                       (default: true)
+DISCOVERY_USE_MDNS           true/false: listen for mDNS      (default: true)
+                             announcements instead of scanning the network
 DISCOVERY_SCAN_SUBNETS       Comma-separated CIDRs            (default: 192.168.0.0/24,192.168.1.0/24)
 DISCOVERY_SCAN_PORTS         Comma-separated ports            (default: 51443)
 DISCOVERY_RESCAN_INTERVAL    Rescan interval in minutes       (default: 30)
@@ -106,6 +108,9 @@ class MqttConfig:
 class DiscoveryConfig:
     enabled: bool = True
     auto_adopt: bool = True
+    # Units announce themselves by mDNS (_beaver._tcp.local.); with this on,
+    # no network scan runs and the scan settings below are not used.
+    use_mdns: bool = True
     scan_subnets: list[str] = field(default_factory=lambda: ['192.168.0.0/24', '192.168.1.0/24'])
     scan_ports: list[int] = field(default_factory=lambda: [51443])
     connect_timeout_seconds: float = 1.5
@@ -202,6 +207,7 @@ def load_config(path: str | Path | None = None) -> AppConfig:
     discovery = DiscoveryConfig(
         enabled=_bool(_env('DISCOVERY_ENABLED') if _env('DISCOVERY_ENABLED') else discovery_raw.get('enabled', True)),
         auto_adopt=_bool(_env('DISCOVERY_AUTO_ADOPT') if _env('DISCOVERY_AUTO_ADOPT') else discovery_raw.get('auto_adopt', True)),
+        use_mdns=_bool(_env('DISCOVERY_USE_MDNS') if _env('DISCOVERY_USE_MDNS') else discovery_raw.get('use_mdns', True)),
         scan_subnets=_list_str(
             _env('DISCOVERY_SCAN_SUBNETS') or discovery_raw.get('scan_subnets'),
             ['192.168.0.0/24', '192.168.1.0/24']

@@ -28,7 +28,6 @@ services:
       MQTT_HOST: "mqtt-broker.local"
       MQTT_USERNAME: ""
       MQTT_PASSWORD: ""
-      DISCOVERY_SCAN_SUBNETS: "192.168.0.0/24"
     volumes:
       - mqtt4mhi_data:/data
 
@@ -72,8 +71,8 @@ The ones you usually need:
 | `MQTT_HOST` | – (required) | Your broker |
 | `MQTT_PORT` | `1883` | Broker port |
 | `MQTT_USERNAME` / `MQTT_PASSWORD` | empty | Broker login |
-| `DISCOVERY_SCAN_SUBNETS` | `192.168.0.0/24,192.168.1.0/24` | Where to look for units. Add your range if they are elsewhere. |
-| `DISCOVERY_RESCAN_INTERVAL` | `30` | Minutes between searches; `0` = only search at start and on request |
+| `DISCOVERY_USE_MDNS` | `true` | The units announce themselves (mDNS). Set `false` if they are in another network than mqtt4mhi or are not found; mqtt4mhi then scans `DISCOVERY_SCAN_SUBNETS`. |
+| `DISCOVERY_SCAN_SUBNETS` | `192.168.0.0/24,192.168.1.0/24` | Only with `DISCOVERY_USE_MDNS=false`: where to look for units |
 | `BRIDGE_POLL_INTERVAL` | `30` | Seconds between status updates |
 | `LOG_LEVEL` | `INFO` | `DEBUG` for more detail |
 
@@ -98,10 +97,11 @@ The ones you usually need:
 | `BRIDGE_PUBLISH_RAW` | `bridge.publish_raw` | `false` | Publish raw data for debugging |
 | `DISCOVERY_ENABLED` | `bridge.auto_discovery.enabled` | `true` | Search the network for units |
 | `DISCOVERY_AUTO_ADOPT` | `bridge.auto_discovery.auto_adopt` | `true` | Register found units automatically |
-| `DISCOVERY_SCAN_SUBNETS` | `bridge.auto_discovery.scan_subnets` | `192.168.0.0/24,192.168.1.0/24` | Networks to search |
-| `DISCOVERY_SCAN_PORTS` | `bridge.auto_discovery.scan_ports` | `51443` | Port(s) to check |
-| `DISCOVERY_CONNECT_TIMEOUT` | `bridge.auto_discovery.connect_timeout_seconds` | `1.5` | How long the search waits per address (s) |
-| `DISCOVERY_RESCAN_INTERVAL` | `bridge.auto_discovery.rescan_interval_minutes` | `30` | Minutes between searches; `0` = off (a unit that stays unreachable still triggers a search) |
+| `DISCOVERY_USE_MDNS` | `bridge.auto_discovery.use_mdns` | `true` | Find units by their mDNS announcements; `false` = scan the network |
+| `DISCOVERY_SCAN_SUBNETS` | `bridge.auto_discovery.scan_subnets` | `192.168.0.0/24,192.168.1.0/24` | Networks to scan (mDNS off) |
+| `DISCOVERY_SCAN_PORTS` | `bridge.auto_discovery.scan_ports` | `51443` | Port(s) to check (mDNS off) |
+| `DISCOVERY_CONNECT_TIMEOUT` | `bridge.auto_discovery.connect_timeout_seconds` | `1.5` | How long the scan waits per address (s, mDNS off) |
+| `DISCOVERY_RESCAN_INTERVAL` | `bridge.auto_discovery.rescan_interval_minutes` | `30` | Minutes between searches (mDNS: a query, otherwise a scan); `0` = off (a unit that stays unreachable still triggers a search) |
 
 </details>
 

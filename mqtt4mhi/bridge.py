@@ -34,6 +34,7 @@ from . import __version__
 from . import ha_discovery as ha
 from .config import AppConfig, DeviceConfig
 from .discovery import DeviceDiscovery
+from .mdns import MdnsDiscovery
 from .registry import REGISTRY_SCHEMA_VERSION, Registry, registry_device_from_dict
 from .wfrac import (
     ACCOUNT_V1,
@@ -179,6 +180,10 @@ class DeviceRuntime:
         # Last published payloads (publish on change) and debug data.
         self.published: dict[str, str] = {}
         self.last_command: dict[str, Any] | None = None
+        # Commands arriving within MqttBridge._COMMAND_DELAY_SECONDS are combined
+        # into one write (Home Assistant sends mode, setpoint and fan separately).
+        self.pending_changes: dict[str, Any] = {}
+        self.pending_timer: threading.Timer | None = None
         self.refresh_client(operator_id_global, timeout)
 
     def refresh_client(self, operator_id_global: str, timeout: int) -> None:
@@ -205,6 +210,8 @@ class MqttBridge:
     _OFFLINE_TIMEOUT_SECONDS = 3
     # Devices polled in parallel per round.
     _POLL_WORKERS = 8
+    # Commands for one device within this time go to the unit as one write.
+    _COMMAND_DELAY_SECONDS = 0.3
 
     def __init__(self, config: AppConfig) -> None:
         self.config = config
@@ -235,6 +242,13 @@ class MqttBridge:
         # Device commands: off the network thread too, in arrival order.
         self._commands = ThreadPoolExecutor(max_workers=1, thread_name_prefix='mqtt4mhi-command')
         self._polls = ThreadPoolExecutor(max_workers=self._POLL_WORKERS, thread_name_prefix='mqtt4mhi-poll')
+        # Network scans run here, so polling goes on while they take their time.
+        self._discovery = ThreadPoolExecutor(max_workers=1, thread_name_prefix='mqtt4mhi-discovery')
+        self._discovery_pending = None
+        self._pending_lock = threading.Lock()
+        # Scan results from the network scan and from mDNS are applied one at a time.
+        self._found_lock = threading.Lock()
+        self._mdns: MdnsDiscovery | None = None
         self.mqtt_connected = False
 
         self.client = mqtt.Client(
@@ -369,7 +383,7 @@ class MqttBridge:
         self.publish_bridge_info()
         self.publish_devices()
         self.publish_all_discovery(force=True)
-        self.maybe_discover()
+        self.start_discovery()
         self.write_health()
         try:
             signal.signal(signal.SIGTERM, lambda *_: self.stop_event.set())
@@ -411,7 +425,12 @@ class MqttBridge:
 
     def _shutdown(self) -> None:
         _LOG.info('Stopping bridge; marking devices offline')
+        self.stop_event.set()  # ends a running network scan early
+        if self._mdns is not None:
+            self._mdns.close()
+        self._discovery.shutdown(wait=False, cancel_futures=True)
         self._requests.shutdown(wait=False, cancel_futures=True)
+        self.flush_pending_commands()  # commands still waiting to be combined are sent
         self._polls.shutdown(wait=True, cancel_futures=True)
         self._commands.shutdown(wait=True, cancel_futures=False)
         infos = [self._publish(self.topic(device_id, 'availability'), 'offline') for device_id in list(self.devices)]
@@ -480,6 +499,7 @@ class MqttBridge:
             'poll_interval_seconds': self.config.bridge.poll_interval_seconds,
             'auto_discovery': cfg.enabled,
             'auto_adopt': cfg.auto_adopt,
+            'use_mdns': cfg.use_mdns,
             'scan_subnets': cfg.scan_subnets,
             'last_scan': (datetime.fromtimestamp(self.last_discovery_scan, timezone.utc).isoformat(timespec='seconds')
                           if self.last_discovery_scan else None),
@@ -550,7 +570,37 @@ class MqttBridge:
         if not changes:
             return
         _LOG.info('Command for %s: %s', device_id, changes)
-        self._commands.submit(self._apply_logged, runtime, changes)
+        self._queue_changes(runtime, changes)
+
+    def _queue_changes(self, runtime: DeviceRuntime, changes: dict[str, Any]) -> None:
+        """Combine changes arriving within _COMMAND_DELAY_SECONDS into one write."""
+        with self._pending_lock:
+            runtime.pending_changes.update(changes)
+            if runtime.pending_timer is None:
+                timer = threading.Timer(self._COMMAND_DELAY_SECONDS, self._submit_pending, args=(runtime,))
+                timer.daemon = True
+                runtime.pending_timer = timer
+                timer.start()
+
+    def _submit_pending(self, runtime: DeviceRuntime) -> None:
+        with self._pending_lock:
+            changes, runtime.pending_changes = runtime.pending_changes, {}
+            runtime.pending_timer = None
+        if not changes:
+            return
+        try:
+            self._commands.submit(self._apply_logged, runtime, changes)
+        except RuntimeError:
+            _LOG.warning('Command for %s dropped: bridge is stopping', runtime.config.id)
+
+    def flush_pending_commands(self) -> None:
+        """Send combined commands now instead of after the delay (shutdown, tests)."""
+        for runtime in list(self.devices.values()):
+            with self._pending_lock:
+                timer = runtime.pending_timer
+            if timer is not None:
+                timer.cancel()
+                self._submit_pending(runtime)
 
     def _apply_logged(self, runtime: DeviceRuntime, changes: dict[str, Any]) -> None:
         try:
@@ -593,8 +643,50 @@ class MqttBridge:
 
     # ── discovery scan ────────────────────────────────────────────────────────
 
+    def start_discovery(self) -> None:
+        """At start: listen for mDNS announcements, or scan when the registry has no active device."""
+        cfg = self.config.bridge.auto_discovery
+        if not cfg.enabled:
+            return
+        if cfg.use_mdns:
+            try:
+                self._mdns_listener().query()
+                self.last_discovery_scan = time.time()
+            except Exception as exc:
+                _LOG.warning('mDNS discovery could not start (%s); set DISCOVERY_USE_MDNS=false '
+                             'to scan the network instead', exc)
+            return
+        self._discover_in_background(force=False)
+
+    def _mdns_listener(self) -> MdnsDiscovery:
+        if self._mdns is None:
+            prober = DeviceDiscovery(self.config.bridge.auto_discovery,
+                                     self.config.bridge.command_timeout_seconds, self.stop_event)
+            self._mdns = MdnsDiscovery(prober, self._on_mdns_found)
+        return self._mdns
+
+    def _on_mdns_found(self, item: dict[str, Any]) -> None:
+        self._handle_found(item, self.config.bridge.auto_discovery)
+        self.publish_devices()
+
+    def _discover_in_background(self, force: bool) -> None:
+        """Run maybe_discover on the discovery thread; a scan already queued or running is enough."""
+        pending = self._discovery_pending
+        if pending is not None and not pending.done():
+            return
+        try:
+            self._discovery_pending = self._discovery.submit(self._discover_logged, force)
+        except RuntimeError:
+            pass  # stopping
+
+    def _discover_logged(self, force: bool) -> None:
+        try:
+            self.maybe_discover(force=force)
+        except Exception as exc:
+            _LOG.warning('Discovery failed: %s', exc)
+
     def _maybe_rescan(self) -> None:
-        """Rescan periodically, and early when an adopted device stays unreachable."""
+        """Search periodically, and early when an adopted device stays unreachable."""
         cfg = self.config.bridge.auto_discovery
         if not cfg.enabled:
             return
@@ -604,10 +696,10 @@ class MqttBridge:
         if cfg.rescan_interval_minutes > 0 and elapsed >= cfg.rescan_interval_minutes * 60:
             _LOG.debug('Periodic discovery rescan')
         elif lost and elapsed >= self._EARLY_RESCAN_MIN_SECONDS:
-            _LOG.info('Device(s) %s unreachable for %d polls; rescanning for new IPs', lost, self._UNREACHABLE_POLLS)
+            _LOG.info('Device(s) %s unreachable for %d polls; searching for new IPs', lost, self._UNREACHABLE_POLLS)
         else:
             return
-        self.maybe_discover(force=True)
+        self._discover_in_background(force=True)
 
     def _find_registry_by_aircon_id(self, aircon_id: str):
         if not aircon_id:
@@ -628,6 +720,12 @@ class MqttBridge:
     def maybe_discover(self, force: bool = False) -> None:
         cfg = self.config.bridge.auto_discovery
         if not cfg.enabled:
+            return
+        if cfg.use_mdns:
+            # Units announce themselves; a query asks all of them to answer now.
+            self.last_discovery_scan = time.time()
+            self._mdns_listener().query()
+            self.publish_bridge_info()
             return
         active = [e for e in self.registry.all() if e.get('adopted') and not e.get('unlinked')]
         if active and not force:
@@ -667,9 +765,18 @@ class MqttBridge:
 
     def _run_discovery(self, cfg) -> None:
         self.last_discovery_scan = time.time()
-        found = DeviceDiscovery(cfg, self.config.bridge.command_timeout_seconds).scan()
+        found = DeviceDiscovery(cfg, self.config.bridge.command_timeout_seconds, self.stop_event).scan()
         _LOG.info('Discovery finished; found %s host(s)', len(found))
         for item in found:
+            if self.stop_event.is_set():
+                return
+            self._handle_found(item, cfg)
+        self.publish_devices()
+        self.publish_bridge_info()
+
+    def _handle_found(self, item: dict[str, Any], cfg) -> None:
+        """Apply one scan or mDNS result: follow a new IP, add a new unit, enroll it."""
+        with self._found_lock:
             candidate_id = item['id']
             aircon_id = item.get('device_id') or ''
             known = self._match_known(item)
@@ -699,8 +806,6 @@ class MqttBridge:
                     self._auto_enroll(known_id)
                 except Exception as exc:
                     _LOG.warning('Auto-enroll of %s failed: %s', known_id, exc)
-        self.publish_devices()
-        self.publish_bridge_info()
 
     # ── device management ─────────────────────────────────────────────────────
 

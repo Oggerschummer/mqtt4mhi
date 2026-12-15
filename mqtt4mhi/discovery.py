@@ -5,6 +5,7 @@ from ipaddress import ip_network, IPv4Network
 import logging
 import re
 import socket
+import threading
 import time
 from typing import Any
 
@@ -20,9 +21,12 @@ def slugify(value: str) -> str:
 
 
 class DeviceDiscovery:
-    def __init__(self, cfg: DiscoveryConfig, timeout: int) -> None:
+    def __init__(self, cfg: DiscoveryConfig, timeout: int, stop: threading.Event | None = None) -> None:
         self.cfg = cfg
         self.timeout = timeout
+        # Set to end a running scan early (shutdown): queued probes are dropped,
+        # running ones finish within their timeouts.
+        self.stop = stop or threading.Event()
 
     @staticmethod
     def _local_subnets_stdlib() -> list[str]:
@@ -92,41 +96,56 @@ class DeviceDiscovery:
                 hosts.append(str(ip))
         found = []
         _LOG.info('Preparing discovery scan across %s host(s) in %s', len(hosts), subnets)
-        with ThreadPoolExecutor(max_workers=64) as pool:
+        pool = ThreadPoolExecutor(max_workers=64, thread_name_prefix='mqtt4mhi-scan')
+        try:
             futures = {pool.submit(self._probe_host, host): host for host in hosts}
             for fut in as_completed(futures):
+                if self.stop.is_set():
+                    break
                 result = fut.result()
                 if result:
                     found.append(result)
-        _LOG.info('Discovery scan complete: %s WF-RAC candidate(s) found', len(found))
+        finally:
+            pool.shutdown(wait=True, cancel_futures=True)
+        if self.stop.is_set():
+            _LOG.info('Discovery scan stopped early: %s WF-RAC candidate(s) found so far', len(found))
+        else:
+            _LOG.info('Discovery scan complete: %s WF-RAC candidate(s) found', len(found))
         return found
 
     def _probe_host(self, host: str) -> dict[str, Any] | None:
         for port in self.cfg.scan_ports:
+            if self.stop.is_set():
+                return None
             if not self._is_open(host, port):
                 continue
             _LOG.debug('Port open at %s:%s - probing getDeviceInfo', host, port)
-            aircon_id = self._probe_device_info(host, port)
-            if not aircon_id:
-                # Something else listens on this port: not a WF-RAC module.
-                _LOG.info('%s:%s has the port open but answered getDeviceInfo without an airconId; ignored',
-                          host, port)
-                continue
-            _LOG.info('WF-RAC detected at %s:%s  airconId=%s', host, port, aircon_id or '<none>')
-            return {
-                'id': slugify(f'wfrac_{host}'),
-                'name': f'WF-RAC {host}',
-                'ip': host,
-                'port': port,
-                'device_id': aircon_id,
-                'operator_id': '',
-                'manufacturer': 'Mitsubishi Heavy Industries',
-                'model': 'WF-RAC',
-                'discovered': True,
-                'adopted': False,
-                'unlinked': False,
-            }
+            found = self.probe(host, port)
+            if found:
+                return found
         return None
+
+    def probe(self, host: str, port: int) -> dict[str, Any] | None:
+        """Ask host:port for its device info; a scan result when it is a WF-RAC module, else None."""
+        aircon_id = self._probe_device_info(host, port)
+        if not aircon_id:
+            # Something else listens on this port: not a WF-RAC module.
+            _LOG.info('%s:%s gave no airconId to getDeviceInfo (no answer or not a WF-RAC); ignored', host, port)
+            return None
+        _LOG.info('WF-RAC detected at %s:%s  airconId=%s', host, port, aircon_id)
+        return {
+            'id': slugify(f'wfrac_{host}'),
+            'name': f'WF-RAC {host}',
+            'ip': host,
+            'port': port,
+            'device_id': aircon_id,
+            'operator_id': '',
+            'manufacturer': 'Mitsubishi Heavy Industries',
+            'model': 'WF-RAC',
+            'discovered': True,
+            'adopted': False,
+            'unlinked': False,
+        }
 
     def _probe_device_info(self, host: str, port: int) -> str:
         import requests

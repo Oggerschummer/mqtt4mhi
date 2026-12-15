@@ -13,18 +13,27 @@ app.py
   └── mqtt4mhi.bridge.MqttBridge     MQTT interface, polling, commands, device management
       ├── mqtt4mhi.config            settings (environment first, then YAML)
       ├── mqtt4mhi.registry          known units (YAML file)
-      ├── mqtt4mhi.discovery         network scan
+      ├── mqtt4mhi.mdns              mDNS listener (_beaver._tcp.local.)
+      ├── mqtt4mhi.discovery         network scan, getDeviceInfo probe
       ├── mqtt4mhi.ha_discovery      Home Assistant discovery messages
       └── mqtt4mhi.wfrac             HTTPS client and protocol codec
 ```
 
 - Units are polled in parallel. While a unit is offline its requests time out after 3 s
   instead of `BRIDGE_COMMAND_TIMEOUT`, so it doesn't delay the others.
-- Discovery runs every `DISCOVERY_RESCAN_INTERVAL` minutes, and earlier (at most every
-  5 min) when a unit has been unreachable for 3 polls. A known unit found at a new address
-  is switched over; its name, area and account data stay.
-- A scan only accepts hosts that answer `getDeviceInfo` with an `airconId`.
-- Every command sends a full state block: missing fields come from a fresh read of the unit.
+- Discovery by mDNS (default): the units announce `_beaver._tcp.local.`; each announcement
+  is answered with a `getDeviceInfo` probe on the mDNS thread (a unit announcing itself again
+  within 60 s is skipped, except in the 30 s after a query). A query goes out at start, on a
+  `scan` request, every `DISCOVERY_RESCAN_INTERVAL` minutes, and earlier (at most every
+  5 min) when a unit has been unreachable for 3 polls. With `DISCOVERY_USE_MDNS=false` a
+  network scan takes the place of the query.
+- Network scans run on their own thread, so polling goes on meanwhile; on shutdown a running
+  scan stops early. A known unit found at a new address is switched over; its name, area and
+  account data stay.
+- A unit only counts when it answers `getDeviceInfo` with an `airconId`.
+- Commands for one unit within 300 ms are combined into one write (Home Assistant sends mode,
+  setpoint and fan as separate messages). Every command sends a full state block: missing
+  fields come from a fresh read of the unit.
 - Docker healthcheck: `python3 app.py --healthcheck` (main loop running, MQTT connected).
 
 **Registry** (`BRIDGE_PERSISTENCE_FILE`, published without internal fields on

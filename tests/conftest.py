@@ -221,7 +221,7 @@ def registry_yaml(**overrides) -> str:
 def make_bridge(tmp_path):
     """Factory: make_bridge(mode='device', raw=False, registry=<yaml>|None, write=True)."""
 
-    def factory(mode='device', raw=False, registry=None, write=True, auto_discovery=False):
+    def factory(mode='device', raw=False, registry=None, write=True, auto_discovery=False, mdns=False):
         reg = tmp_path / 'registry.yaml'
         if write:
             reg.write_text(registry if registry is not None else registry_yaml())
@@ -230,7 +230,8 @@ def make_bridge(tmp_path):
             f'mqtt:\n  host: localhost\n  discovery_mode: "{mode}"\n'
             f'bridge:\n  operator_id: own-uuid\n  persistence_file: {reg}\n  poll_interval_seconds: 1\n'
             f'  publish_raw: {str(raw).lower()}\n'
-            f'  auto_discovery:\n    enabled: {str(auto_discovery).lower()}\n')
+            f'  auto_discovery:\n    enabled: {str(auto_discovery).lower()}\n'
+            f'    use_mdns: {str(mdns).lower()}\n')
         br = bridge_mod.MqttBridge(load_config(str(cfg)))
         br.registry.load()
         br._migrate_registry()
@@ -241,6 +242,8 @@ def make_bridge(tmp_path):
 
 
 def flush(br):
-    """Wait for queued commands and bridge requests."""
-    br._commands.submit(lambda: None).result()
+    """Send combined commands now and wait for them, bridge requests and discovery."""
     br._requests.submit(lambda: None).result()
+    br._discovery.submit(lambda: None).result()
+    br.flush_pending_commands()
+    br._commands.submit(lambda: None).result()

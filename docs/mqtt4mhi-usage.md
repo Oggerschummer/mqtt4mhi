@@ -97,7 +97,7 @@ Send to `mqtt4mhi/bridge/request/<action>`; the answer comes on
 
 | Action | What it does |
 |---|---|
-| `scan` | Search the network now |
+| `scan` | Search now (mDNS query, or a network scan with mDNS off) |
 | `reannounce` | Announce all units again (Home Assistant / openHAB) |
 | `enroll` / `adopt` | Register a found unit and take it over |
 | `unlink` | Stop polling a unit and hide it; keep it in the list |
